@@ -115,17 +115,32 @@ export function SharedTransitionProvider({
     [removeTransition]
   )
 
-  const register = React.useCallback((handle: SharedElementHandle) => {
-    const set = elementsRef.current.get(handle.id) ?? new Set()
-    set.add(handle)
-    elementsRef.current.set(handle.id, set)
-    return () => {
-      const s = elementsRef.current.get(handle.id)
-      if (!s) return
-      s.delete(handle)
-      if (s.size === 0) elementsRef.current.delete(handle.id)
-    }
-  }, [])
+  const register = React.useCallback(
+    (handle: SharedElementHandle) => {
+      const set = elementsRef.current.get(handle.id) ?? new Set()
+      set.add(handle)
+      elementsRef.current.set(handle.id, set)
+      return () => {
+        const s = elementsRef.current.get(handle.id)
+        if (s) {
+          s.delete(handle)
+          if (s.size === 0) elementsRef.current.delete(handle.id)
+        }
+        // Self-heal: if this element was part of a live transition, don't leave
+        // the source card stuck hidden. Reveal it and drop the entry. This covers
+        // the destination unmounting on back-navigation without an explicit dismiss.
+        const related = transitionsRef.current.filter(
+          (t) => t.source === handle || t.target === handle
+        )
+        related.forEach((t) => {
+          t.source.hidden.value = 0
+          if (t.target) t.target.hidden.value = 0
+          removeTransition(t.key)
+        })
+      }
+    },
+    [removeTransition]
+  )
 
   const hasPending = React.useCallback(
     (id: string) =>
@@ -158,11 +173,13 @@ export function SharedTransitionProvider({
       )
       sync([...transitionsRef.current])
       const duration = t.config.duration ?? DEFAULT_DURATION
+      const progress = t.progress
+      const key = t.key // capture primitives only — do NOT close over `t` in the worklet
       // wait one frame so the OverlayHost renders the clone with both rects
       requestAnimationFrame(() => {
-        t.progress.value = withTiming(1, { duration, easing: EASE }, (finished) => {
+        progress.value = withTiming(1, { duration, easing: EASE }, (finished) => {
           'worklet'
-          if (finished) runOnJS(onOpened)(t.key)
+          if (finished) runOnJS(onOpened)(key)
         })
       })
     },
