@@ -1,0 +1,35 @@
+{
+  "name": "rn-shared-transitions-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm --workspace packages/react-native-shared-transitions run build",
+    "dev": "npm --workspace packages/react-native-shared-transitions run dev",
+    "type-check": "npm --workspace packages/react-native-shared-transitions run type-check",
+    "lint": "npm --workspace packages/react-native-shared-transitions run lint",
+    "test": "npm --workspace packages/react-native-shared-transitions run test",
+    "clean": "npm --workspace packages/react-native-shared-transitions run clean",
+    "example": "npm --workspace apps/expo-shared-transitions-example run start",
+    "example-clean": "npm run build && npm --workspace apps/expo-shared-transitions-example run start -- -c",
+    "example:ios": "npm --workspace apps/expo-shared-transitions-example run ios",
+    "example:android": "npm --workspace apps/expo-shared-transitions-example run android"
+  },
+  "devDependencies": {
+    "tsup": "^8.0.0",
+    "typescript": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "packageManager": "npm@10",
+  "overrides": {
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "react-test-renderer": "19.1.0",
+    "semver": "^7.7.2"
+  }
+}

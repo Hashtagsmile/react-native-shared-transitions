@@ -1,0 +1,167 @@
+# react-native-shared-transitions
+
+[![npm](https://img.shields.io/npm/v/react-native-shared-transitions.svg)](https://www.npmjs.com/package/react-native-shared-transitions)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](../../CONTRIBUTING.md)
+
+Pinterest-style **shared-element transitions** for React Native & Expo Router. Wrap a card, it
+morphs into the detail screen's hero — and shrinks back when you swipe down. **The same, on iOS and
+Android.** No native module, no build flag, no experimental feature to enable.
+
+```tsx
+<Link.Zoom href={`/pin/${id}`} id={`pin-${id}`} style={{ width: '100%', height, borderRadius: 18 }}>
+  <Image source={{ uri }} style={{ width: '100%', height: '100%' }} />
+</Link.Zoom>
+```
+
+## Why use this
+
+The "tap a pin, it grows into the detail" transition is one of the most-wanted, least-solved things
+in React Native. Here's the honest landscape in 2026 — and where this library fits:
+
+| Option | iOS | Android | Production-ready | Notes |
+|---|---|---|---|---|
+| Expo Router `Link.AppleZoom` | ✅ (iOS 18+) | ❌ | Alpha | Wraps the native iOS 18 zoom API. On Android and iOS 17 it silently falls back to a plain push, and it can't coexist with header bars. |
+| Reanimated `sharedTransitionTag` | ⚠️ | ⚠️ | ❌ Experimental | Behind the `ENABLE_SHARED_ELEMENT_TRANSITIONS` flag; not recommended for production by the maintainers. Tied to `native-stack`, not the `Link` surface. |
+| `react-native-shared-element` | ✅ | ✅ | ❌ Unmaintained | No New-Architecture / Fabric support; last release 2023. |
+| **`react-native-shared-transitions`** | ✅ | ✅ | ✅ | JS/Reanimated-driven overlay, decoupled from the navigator → **identical on both platforms**, New-Arch-clean, works with the Expo Router `Link` you already use. |
+
+**Reach for a native library instead** if you only target iOS 18+ and want the exact system zoom
+(`Link.AppleZoom` is great there). This library exists for everyone who needs the same feel on
+**Android too**, today.
+
+## Install
+
+```sh
+npm install react-native-shared-transitions
+```
+
+Peer dependencies (you almost certainly already have these in an Expo/Reanimated app):
+
+```sh
+npx expo install react-native-reanimated react-native-gesture-handler react-native-portalize
+```
+
+Requires the New Architecture (default in Expo SDK 52+ / React Native 0.76+) and the Reanimated
+worklets Babel plugin in your `babel.config.js`.
+
+## Quick start (2 minutes)
+
+**1. Mount the provider once**, inside your gesture root:
+
+```tsx
+// app/_layout.tsx
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
+import { SharedTransitionProvider } from 'react-native-shared-transitions'
+
+export default function RootLayout() {
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SharedTransitionProvider>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="pin/[id]" options={{ animation: 'none', gestureEnabled: false }} />
+        </Stack>
+      </SharedTransitionProvider>
+    </GestureHandlerRootView>
+  )
+}
+```
+
+> Set the detail route's `animation: 'none'` so the morph is the only motion, and
+> `gestureEnabled: false` so the native back gesture doesn't fight the swipe-to-dismiss.
+
+**2. Wrap the source card** with `Link.Zoom` (from the `/expo-router` entry):
+
+```tsx
+import { Link } from 'react-native-shared-transitions/expo-router'
+
+<Link.Zoom
+  href={`/pin/${pin.id}`}
+  id={`pin-${pin.id}`}
+  borderRadius={18}
+  style={{ width: '100%', height, borderRadius: 18, overflow: 'hidden' }}
+>
+  <Image source={{ uri: pin.uri }} style={{ width: '100%', height: '100%' }} />
+</Link.Zoom>
+```
+
+**3. Mark the destination hero** with the same `id`, and add swipe-to-dismiss:
+
+```tsx
+import Animated from 'react-native-reanimated'
+import { GestureDetector } from 'react-native-gesture-handler'
+import { SharedElement, useSharedElementDismiss } from 'react-native-shared-transitions'
+
+export default function PinDetail() {
+  const router = useRouter()
+  const id = usePinId()
+  const { gesture, contentStyle } = useSharedElementDismiss(`pin-${id}`, {
+    onClose: () => router.back(),
+  })
+
+  return (
+    <Animated.View style={[{ flex: 1 }, contentStyle]}>
+      <GestureDetector gesture={gesture}>
+        <SharedElement id={`pin-${id}`} style={{ width, height: HERO_H }}>
+          <Image source={{ uri }} style={{ width: '100%', height: '100%' }} />
+        </SharedElement>
+      </GestureDetector>
+      {/* ...rest of the detail... */}
+    </Animated.View>
+  )
+}
+```
+
+That's it. Put more `Link.Zoom` cards in a "more like this" grid on the detail screen and you get the
+**Pinterest rabbit hole** for free — tap deeper, swipe back through the chain.
+
+## Not using Expo Router / navigating imperatively?
+
+`Link.Zoom` is just sugar. The primitive is navigation-agnostic — pair two `<SharedElement id>`s with
+any `router.push` / `navigation.navigate` and call `begin` yourself:
+
+```tsx
+const { begin } = useSharedTransition()
+
+<Pressable
+  onPress={() => {
+    begin(`pin-${id}`)
+    router.push(`/pin/${id}`)
+  }}
+>
+  <SharedElement id={`pin-${id}`} borderRadius={18} style={{ width, height }}>
+    <Image source={{ uri }} style={{ width: '100%', height: '100%' }} />
+  </SharedElement>
+</Pressable>
+```
+
+## API
+
+| Export | Type | Purpose |
+|---|---|---|
+| `SharedTransitionProvider` | component | Mount once at the root. Hosts the morph overlay. |
+| `SharedElement` | component | Marks a source card or destination hero. Match by `id`. |
+| `useSharedTransition()` | hook | `{ begin(id, config?), dismiss(id, onClose?), isActive(id) }`. |
+| `useSharedElementDismiss(id, opts)` | hook | `{ gesture, contentStyle }` for interactive swipe-down dismiss. |
+| `Link.Zoom` / `LinkZoom` | component | (`/expo-router` entry) An Expo Router `Link` that registers the source and navigates. |
+
+**`SharedElement` props:** `id` (required), `borderRadius`, `type` (`'containerTransform' | 'zoom'`),
+`duration`, `style`. The child should fill the box (`width`/`height` = `'100%'`) so it morphs cleanly.
+
+**Graceful by default:** if no matching hero mounts, or the OS "reduce motion" setting is on, it's a
+normal navigation — never a broken frame.
+
+## Known limitations (v0.1)
+
+Honest about where it's at — these land in upcoming releases:
+
+- **Return-to-scrolled-source:** if you scroll a "more like this" grid far down and then dismiss, the
+  hero morphs back toward the card's original position, which may be off-screen.
+- **`zoom` vs `containerTransform`** are the same in v0.1 (distinct quality tiers are coming).
+- **`@react-navigation`-core adapter** (non-Expo-Router) isn't shipped yet — use the imperative
+  primitive in the meantime.
+
+## License
+
+MIT © Oliver Lindblad
