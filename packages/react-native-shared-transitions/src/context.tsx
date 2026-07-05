@@ -47,8 +47,17 @@ export interface SharedTransitionController {
   isActive: (id: string) => boolean
 }
 
-export const SharedTransitionContext =
-  React.createContext<SharedTransitionController | null>(null)
+// The /expo-router entry is a separate bundle that includes its own copy of this
+// module. To guarantee Link.Zoom's SharedElement and the app's Provider share ONE
+// React context (not two), stash the context on globalThis so every bundled copy
+// reuses the same object.
+const CTX_GLOBAL = globalThis as unknown as {
+  __rnstSharedTransitionContext__?: React.Context<SharedTransitionController | null>
+}
+export const SharedTransitionContext: React.Context<SharedTransitionController | null> =
+  CTX_GLOBAL.__rnstSharedTransitionContext__ ??
+  (CTX_GLOBAL.__rnstSharedTransitionContext__ =
+    React.createContext<SharedTransitionController | null>(null))
 
 const DEFAULT_DURATION = 320
 const PENDING_TIMEOUT_MS = 800

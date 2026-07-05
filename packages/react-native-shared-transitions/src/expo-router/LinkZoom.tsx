@@ -3,7 +3,6 @@ import { Pressable, type StyleProp, type ViewStyle } from 'react-native'
 import { Link as ExpoLink, useRouter } from 'expo-router'
 import { SharedElement } from '../SharedElement'
 import { useSharedTransition } from '../useSharedTransition'
-import { log } from '../internal/debug'
 import type { SharedTransitionType } from '../types'
 
 type ExpoLinkProps = React.ComponentProps<typeof ExpoLink>
@@ -47,7 +46,6 @@ export function LinkZoom({
   return (
     <Pressable
       onPress={() => {
-        log(`▶ Link.Zoom pressed "${id}" → push ${String(href)}`)
         begin(id, { type, duration })
         onPress?.()
         router.push(href)
