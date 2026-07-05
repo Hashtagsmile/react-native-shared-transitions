@@ -135,8 +135,12 @@ export function SharedTransitionProvider({
         // Self-heal: if this element was part of a live transition, don't leave
         // the source card stuck hidden. Reveal it and drop the entry. This covers
         // the destination unmounting on back-navigation without an explicit dismiss.
+        // Skip transitions that are mid-dismiss — those pop the screen FIRST and
+        // then animate the clone over the previous screen, so we must NOT tear
+        // them down when the destination unmounts.
         const related = transitionsRef.current.filter(
-          (t) => t.source === handle || t.target === handle
+          (t) =>
+            (t.source === handle || t.target === handle) && t.phase !== 'dismissing'
         )
         related.forEach((t) => {
           t.source.hidden.value = 0
@@ -346,12 +350,14 @@ export function SharedTransitionProvider({
         return
       }
       beginDismiss(id)
-      t.progress.value = withSpring(0, MORPH_SPRING, (finished) => {
+      // Pop FIRST so the reverse morph plays over the previous screen (the feed),
+      // not over the detail's white background. beginDismiss set phase to
+      // 'dismissing', so the destination unmounting here won't tear the clone down.
+      onClose?.()
+      const progress = t.progress
+      progress.value = withSpring(0, MORPH_SPRING, (finished) => {
         'worklet'
-        if (finished) {
-          runOnJS(completeDismiss)(id)
-          if (onClose) runOnJS(onClose)()
-        }
+        if (finished) runOnJS(completeDismiss)(id)
       })
     },
     [beginDismiss, completeDismiss]

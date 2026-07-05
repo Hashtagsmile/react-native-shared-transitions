@@ -63,10 +63,10 @@ export function useSharedElementDismiss(
 
   const beginJS = React.useCallback(() => controller?.beginDismiss(id), [controller, id])
   const cancelJS = React.useCallback(() => controller?.cancelDismiss(id), [controller, id])
-  const finishJS = React.useCallback(() => {
-    controller?.completeDismiss(id)
-    onCloseRef.current?.()
-  }, [controller, id])
+  // On release-to-dismiss we pop FIRST (feed appears behind), then let the clone
+  // spring back onto the source card over the feed, then finalize.
+  const popJS = React.useCallback(() => onCloseRef.current?.(), [])
+  const completeJS = React.useCallback(() => controller?.completeDismiss(id), [controller, id])
 
   const gesture = React.useMemo(() => {
     const pan = Gesture.Pan().activeOffsetY(12).failOffsetY(-12)
@@ -85,8 +85,9 @@ export function useSharedElementDismiss(
         'worklet'
         const shouldDismiss = e.translationY > threshold || e.velocityY > 800
         if (shouldDismiss) {
+          runOnJS(popJS)()
           progress.value = withSpring(0, RELEASE_SPRING, (f) => {
-            if (f) runOnJS(finishJS)()
+            if (f) runOnJS(completeJS)()
           })
         } else {
           progress.value = withSpring(1, RELEASE_SPRING, (f) => {
@@ -94,7 +95,7 @@ export function useSharedElementDismiss(
           })
         }
       })
-  }, [progress, beginJS, cancelJS, finishJS, dismissDistance, threshold])
+  }, [progress, beginJS, cancelJS, popJS, completeJS, dismissDistance, threshold])
 
   const contentStyle = useAnimatedStyle(() => {
     if (!progress) return { opacity: 1, transform: [{ scale: 1 }] }
