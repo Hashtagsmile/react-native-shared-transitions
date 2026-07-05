@@ -25,7 +25,7 @@ export default function PinDetail() {
   const pin = getPin(id)
   const sharedId = `pin-${id}`
 
-  const { gesture, contentStyle } = useSharedElementDismiss(sharedId, {
+  const { gesture, contentStyle, backgroundStyle } = useSharedElementDismiss(sharedId, {
     onClose: () => router.back(),
   })
   const { dismiss } = useSharedTransition()
@@ -40,6 +40,12 @@ export default function PinDetail() {
 
   return (
     <View style={styles.screen}>
+      {/* The detail's own background — fades in with the morph, out on dismiss, so
+          the transparently-presented screen reveals the feed smoothly. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, styles.bg, backgroundStyle]}
+      />
       <Animated.View style={[styles.fill, contentStyle]}>
         <ScrollView
           showsVerticalScrollIndicator={false}
@@ -137,7 +143,8 @@ function StaggeredRelated({ related }: { related: ReturnType<typeof relatedTo> }
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
+  screen: { flex: 1, backgroundColor: 'transparent' },
+  bg: { backgroundColor: '#fff' },
   fill: { flex: 1, width: '100%', height: '100%' },
   heroWrap: { width, backgroundColor: '#eee' },
   heroShared: { width, overflow: 'hidden' },

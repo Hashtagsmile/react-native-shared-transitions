@@ -355,14 +355,16 @@ export function SharedTransitionProvider({
         return
       }
       beginDismiss(id)
-      // Pop FIRST so the reverse morph plays over the previous screen (the feed),
-      // not over the detail's white background. beginDismiss set phase to
-      // 'dismissing', so the destination unmounting here won't tear the clone down.
-      onClose?.()
+      // The destination is presented transparently over the previous screen, and
+      // its background fades out with `progress` — so the feed emerges smoothly as
+      // the hero shrinks. Pop only at the very end (by then it's invisible).
       const progress = t.progress
       progress.value = withSpring(0, MORPH_SPRING, (finished) => {
         'worklet'
-        if (finished) runOnJS(completeDismiss)(id)
+        if (finished) {
+          runOnJS(completeDismiss)(id)
+          if (onClose) runOnJS(onClose)()
+        }
       })
     },
     [beginDismiss, completeDismiss]
