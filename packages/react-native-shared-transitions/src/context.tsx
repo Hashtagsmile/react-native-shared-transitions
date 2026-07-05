@@ -10,6 +10,8 @@ import {
 } from 'react-native-reanimated'
 import type { Rect, SharedElementHandle, SharedTransitionConfig } from './types'
 import { OverlayHost } from './internal/OverlayHost'
+import { DebugHud } from './internal/DebugHud'
+import { pushDebug } from './internal/debug'
 
 export type TransitionPhase = 'pending' | 'opening' | 'open' | 'dismissing'
 
@@ -55,6 +57,7 @@ const EASE = Easing.bezier(0.2, 0, 0, 1)
 function devWarn(message: string) {
   const g = globalThis as { __DEV__?: boolean }
   if (g.__DEV__ === undefined || g.__DEV__) {
+    pushDebug(message)
     // eslint-disable-next-line no-console
     console.warn(`[shared-transitions] ${message}`)
   }
@@ -62,8 +65,11 @@ function devWarn(message: string) {
 
 export function SharedTransitionProvider({
   children,
+  debug = false,
 }: {
   children: React.ReactNode
+  /** Show an on-screen overlay of engine events (dev only). */
+  debug?: boolean
 }) {
   const [transitions, setTransitions] = React.useState<Transition[]>([])
   const transitionsRef = React.useRef<Transition[]>([])
@@ -355,6 +361,7 @@ export function SharedTransitionProvider({
         {children}
         <Portal>
           <OverlayHost transitions={transitions} />
+          {debug ? <DebugHud /> : null}
         </Portal>
       </Host>
     </SharedTransitionContext.Provider>
