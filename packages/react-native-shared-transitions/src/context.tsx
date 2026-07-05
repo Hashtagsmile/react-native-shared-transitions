@@ -3,8 +3,7 @@ import { AccessibilityInfo } from 'react-native'
 import { Host, Portal } from 'react-native-portalize'
 import {
   makeMutable,
-  withTiming,
-  Easing,
+  withSpring,
   runOnJS,
   type SharedValue,
 } from 'react-native-reanimated'
@@ -59,9 +58,16 @@ export const SharedTransitionContext: React.Context<SharedTransitionController |
   (CTX_GLOBAL.__rnstSharedTransitionContext__ =
     React.createContext<SharedTransitionController | null>(null))
 
-const DEFAULT_DURATION = 320
 const PENDING_TIMEOUT_MS = 800
-const EASE = Easing.bezier(0.2, 0, 0, 1)
+// Snappy, organic decel with no overshoot — reads like the native Pinterest zoom.
+const MORPH_SPRING = {
+  damping: 26,
+  stiffness: 240,
+  mass: 1,
+  overshootClamping: true,
+  restDisplacementThreshold: 0.01,
+  restSpeedThreshold: 2,
+} as const
 
 export function SharedTransitionProvider({
   children,
@@ -172,12 +178,11 @@ export function SharedTransitionProvider({
           `(no animation after this = overlay occluded)`
       )
       sync([...transitionsRef.current])
-      const duration = t.config.duration ?? DEFAULT_DURATION
       const progress = t.progress
       const key = t.key // capture primitives only — do NOT close over `t` in the worklet
       // wait one frame so the OverlayHost renders the clone with both rects
       requestAnimationFrame(() => {
-        progress.value = withTiming(1, { duration, easing: EASE }, (finished) => {
+        progress.value = withSpring(1, MORPH_SPRING, (finished) => {
           'worklet'
           if (finished) runOnJS(onOpened)(key)
         })
@@ -341,8 +346,7 @@ export function SharedTransitionProvider({
         return
       }
       beginDismiss(id)
-      const duration = t.config.duration ?? DEFAULT_DURATION
-      t.progress.value = withTiming(0, { duration, easing: EASE }, (finished) => {
+      t.progress.value = withSpring(0, MORPH_SPRING, (finished) => {
         'worklet'
         if (finished) {
           runOnJS(completeDismiss)(id)

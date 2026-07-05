@@ -2,11 +2,18 @@ import * as React from 'react'
 import { Gesture } from 'react-native-gesture-handler'
 import {
   useAnimatedStyle,
-  withTiming,
+  withSpring,
   runOnJS,
   interpolate,
   Extrapolation,
 } from 'react-native-reanimated'
+
+const RELEASE_SPRING = {
+  damping: 24,
+  stiffness: 220,
+  mass: 1,
+  overshootClamping: true,
+} as const
 import { useSharedTransitionController } from './context'
 import type { SharedTransitionAPI, SharedTransitionConfig } from './types'
 
@@ -78,11 +85,11 @@ export function useSharedElementDismiss(
         'worklet'
         const shouldDismiss = e.translationY > threshold || e.velocityY > 800
         if (shouldDismiss) {
-          progress.value = withTiming(0, { duration: 220 }, (f) => {
+          progress.value = withSpring(0, RELEASE_SPRING, (f) => {
             if (f) runOnJS(finishJS)()
           })
         } else {
-          progress.value = withTiming(1, { duration: 200 }, (f) => {
+          progress.value = withSpring(1, RELEASE_SPRING, (f) => {
             if (f) runOnJS(cancelJS)()
           })
         }
