@@ -12,6 +12,26 @@ export function pushDebug(message: string) {
   listeners.forEach((l) => l())
 }
 
+/** Dev logger: prints to the Metro console AND the on-screen HUD. */
+export function log(message: string) {
+  const g = globalThis as { __DEV__?: boolean }
+  if (g.__DEV__ === undefined || g.__DEV__) {
+    pushDebug(message)
+    // eslint-disable-next-line no-console
+    console.log(`[RNST] ${message}`)
+  }
+}
+
+/** Format a rect compactly for logs. */
+export function fmtRect(r: {
+  x: number
+  y: number
+  width: number
+  height: number
+}): string {
+  return `${Math.round(r.width)}×${Math.round(r.height)}@${Math.round(r.x)},${Math.round(r.y)}`
+}
+
 /** Subscribe a React component to buffer updates. */
 export function useDebugLog(): string[] {
   const [, force] = useReducer((x: number) => x + 1, 0)

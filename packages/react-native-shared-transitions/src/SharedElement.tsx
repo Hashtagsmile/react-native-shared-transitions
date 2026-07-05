@@ -7,6 +7,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSharedTransitionController } from './context'
 import { measureAsync } from './internal/measure'
+import { log } from './internal/debug'
 import type { SharedElementHandle, SharedTransitionType } from './types'
 
 export interface SharedElementProps {
@@ -66,8 +67,13 @@ export function SharedElement({
   // If a transition is already pending for this id when we mount, we are the
   // destination: hide immediately (avoid double-vision) and claim it as target.
   React.useLayoutEffect(() => {
-    if (!controller) return
-    if (controller.hasPending(id)) {
+    if (!controller) {
+      log(`⚠️ <SharedElement id="${id}"> has NO provider above it`)
+      return
+    }
+    const pending = controller.hasPending(id)
+    log(`SharedElement "${id}" mounted (pending=${pending})`)
+    if (pending) {
       hidden.value = 1
       void controller.claimTarget(handle)
     }

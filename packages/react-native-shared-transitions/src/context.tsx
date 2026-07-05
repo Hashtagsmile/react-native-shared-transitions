@@ -11,7 +11,7 @@ import {
 import type { Rect, SharedElementHandle, SharedTransitionConfig } from './types'
 import { OverlayHost } from './internal/OverlayHost'
 import { DebugHud } from './internal/DebugHud'
-import { pushDebug } from './internal/debug'
+import { log as devWarn, fmtRect } from './internal/debug'
 
 export type TransitionPhase = 'pending' | 'opening' | 'open' | 'dismissing'
 
@@ -53,15 +53,6 @@ export const SharedTransitionContext =
 const DEFAULT_DURATION = 320
 const PENDING_TIMEOUT_MS = 800
 const EASE = Easing.bezier(0.2, 0, 0, 1)
-
-function devWarn(message: string) {
-  const g = globalThis as { __DEV__?: boolean }
-  if (g.__DEV__ === undefined || g.__DEV__) {
-    pushDebug(message)
-    // eslint-disable-next-line no-console
-    console.warn(`[shared-transitions] ${message}`)
-  }
-}
 
 export function SharedTransitionProvider({
   children,
@@ -110,6 +101,7 @@ export function SharedTransitionProvider({
       t.source.hidden.value = 0
       t.target && (t.target.hidden.value = 0)
       removeTransition(key)
+      devWarn(`↩ "${t.id}" reset — ended as PLAIN NAVIGATION`)
     },
     [removeTransition]
   )
@@ -143,6 +135,7 @@ export function SharedTransitionProvider({
     t.phase = 'open'
     if (t.target) t.target.hidden.value = 0
     t.cloneOpacity.value = 0
+    devWarn(`✅ "${t.id}" MORPH COMPLETE — the transition WORKED.`)
   }, [])
 
   // Start the morph once BOTH endpoints are measured. Called after each async measure.
@@ -150,12 +143,9 @@ export function SharedTransitionProvider({
     (t: Transition) => {
       if (t.phase !== 'pending' || !t.sourceRect || !t.targetRect) return
       t.phase = 'opening'
-      const s = t.sourceRect
-      const d = t.targetRect
       devWarn(
-        `morph "${t.id}" started: ${Math.round(s.width)}×${Math.round(s.height)}@${Math.round(s.x)},${Math.round(s.y)} → ` +
-          `${Math.round(d.width)}×${Math.round(d.height)}@${Math.round(d.x)},${Math.round(d.y)}. ` +
-          `If you see this but no animation, the overlay is being occluded by the pushed screen.`
+        `▶ morph "${t.id}" ANIMATING: ${fmtRect(t.sourceRect)} → ${fmtRect(t.targetRect)} ` +
+          `(no animation after this = overlay occluded)`
       )
       sync([...transitionsRef.current])
       const duration = t.config.duration ?? DEFAULT_DURATION
@@ -173,11 +163,14 @@ export function SharedTransitionProvider({
   const beginFromHandle = React.useCallback(
     (source: SharedElementHandle, override?: SharedTransitionConfig) => {
       if (reduceMotionRef.current) {
-        devWarn(`reduce-motion is ON — skipping morph for "${source.id}".`)
+        devWarn(`⚠️ "${source.id}" reduce-motion ON → PLAIN NAVIGATION (no morph)`)
         return
       }
       // one transition per source at a time
-      if (transitionsRef.current.some((t) => t.source === source)) return
+      if (transitionsRef.current.some((t) => t.source === source)) {
+        devWarn(`⚠️ "${source.id}" already transitioning → skipped`)
+        return
+      }
       const config = { ...source.getConfig(), ...override }
       // Create the pending entry SYNCHRONOUSLY so the destination (which mounts
       // right after navigation) can always find it. Rects are filled in async.
@@ -199,15 +192,15 @@ export function SharedTransitionProvider({
       }
       source.hidden.value = 1
       sync([...transitionsRef.current, t])
+      devWarn(`… "${source.id}" pending created, measuring source…`)
 
       source.measure().then((rect) => {
         if (!rect) {
-          devWarn(
-            `could not measure source "${source.id}" — falling back to a plain navigation.`
-          )
+          devWarn(`⚠️ "${source.id}" source measure = NULL → will fall back`)
           return // will be reaped by the pending timeout
         }
         t.sourceRect = rect
+        devWarn(`✓ source "${source.id}" measured ${fmtRect(rect)}`)
         sync([...transitionsRef.current])
         maybeStart(t)
       })
@@ -217,9 +210,11 @@ export function SharedTransitionProvider({
         if (cur && cur.phase === 'pending') {
           if (!cur.target) {
             devWarn(
-              `no destination <SharedElement id="${t.id}"> was mounted within ${PENDING_TIMEOUT_MS}ms. ` +
-                `Check the id matches on the detail screen, and that the route uses animation:"none".`
+              `⚠️ "${t.id}" NO destination mounted in ${PENDING_TIMEOUT_MS}ms → PLAIN NAVIGATION ` +
+                `(check id match + route animation:"none")`
             )
+          } else {
+            devWarn(`⚠️ "${t.id}" timed out before both rects ready → PLAIN NAVIGATION`)
           }
           abort(t.key)
         }
@@ -233,11 +228,10 @@ export function SharedTransitionProvider({
       devWarn(`begin("${id}") called`)
       const set = elementsRef.current.get(id)
       if (!set || set.size === 0) {
-        devWarn(
-          `begin("${id}") ignored — no <SharedElement id="${id}"> is currently mounted to morph from.`
-        )
+        devWarn(`⚠️ begin("${id}") — NO source registered → PLAIN NAVIGATION`)
         return
       }
+      devWarn(`✓ source "${id}" found (${set.size} registered)`)
       // the source currently on screen is the most recently registered handle
       const source = Array.from(set)[set.size - 1]
       beginFromHandle(source, config)
@@ -250,18 +244,23 @@ export function SharedTransitionProvider({
       const t = transitionsRef.current.find(
         (x) => x.id === target.id && x.phase === 'pending' && x.source !== target
       )
-      if (!t) return
+      if (!t) {
+        devWarn(`⚠️ destination "${target.id}" mounted but NO pending transition to claim`)
+        return
+      }
+      devWarn(`✓ destination "${target.id}" claimed, measuring…`)
       target.hidden.value = 1
       t.target = target
       target.measure().then((rect) => {
         if (!rect) {
-          devWarn(`could not measure destination "${target.id}" — no morph.`)
+          devWarn(`⚠️ destination "${target.id}" measure = NULL → PLAIN NAVIGATION`)
           abort(t.key)
           return
         }
         t.targetRect = rect
         t.targetNode = target.getNode()
         t.radiusTo = target.getBorderRadius()
+        devWarn(`✓ destination "${target.id}" measured ${fmtRect(rect)}`)
         sync([...transitionsRef.current])
         maybeStart(t)
       })
