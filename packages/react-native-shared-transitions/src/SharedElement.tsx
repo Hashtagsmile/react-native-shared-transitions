@@ -1,8 +1,12 @@
 import React from 'react'
-import { View, type StyleProp, type ViewStyle } from 'react-native'
-import Animated, { useSharedValue, useAnimatedStyle } from 'react-native-reanimated'
+import { type StyleProp, type ViewStyle } from 'react-native'
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  useAnimatedRef,
+} from 'react-native-reanimated'
 import { useSharedTransitionController } from './context'
-import { measureInWindowAsync } from './internal/measure'
+import { measureAsync } from './internal/measure'
 import type { SharedElementHandle, SharedTransitionType } from './types'
 
 export interface SharedElementProps {
@@ -33,7 +37,7 @@ export function SharedElement({
   duration,
 }: SharedElementProps) {
   const controller = useSharedTransitionController()
-  const viewRef = React.useRef<View>(null)
+  const aref = useAnimatedRef<Animated.View>()
   const hidden = useSharedValue(0)
 
   // Latest values captured for the handle getters (kept current across renders).
@@ -46,7 +50,7 @@ export function SharedElement({
 
   const handle = React.useRef<SharedElementHandle>({
     id,
-    measure: () => measureInWindowAsync(viewRef.current),
+    measure: () => measureAsync(aref),
     getNode: () => childrenRef.current,
     getBorderRadius: () => radiusRef.current,
     getConfig: () => ({ type: configRef.current.type, duration: configRef.current.duration }),
@@ -75,7 +79,7 @@ export function SharedElement({
   }))
 
   return (
-    <Animated.View ref={viewRef} collapsable={false} style={[style, animatedStyle]}>
+    <Animated.View ref={aref} collapsable={false} style={[style, animatedStyle]}>
       {children}
     </Animated.View>
   )

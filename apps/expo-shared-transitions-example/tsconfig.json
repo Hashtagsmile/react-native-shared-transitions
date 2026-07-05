@@ -2,9 +2,13 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "target": "ESNext",
-    "lib": ["ESNext"],
+    "lib": [
+      "ESNext"
+    ],
     "moduleResolution": "bundler",
-    "customConditions": ["react-native"],
+    "customConditions": [
+      "react-native"
+    ],
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
@@ -14,6 +18,13 @@
     "isolatedModules": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["app", "components", "data", "expo-env.d.ts", ".expo/types/**/*.ts"],
-  "exclude": ["node_modules", "**/babel.*.js"]
+  "include": [
+    "app",
+    "components",
+    "data"
+  ],
+  "exclude": [
+    "node_modules",
+    "**/babel.*.js"
+  ]
 }

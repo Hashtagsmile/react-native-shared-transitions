@@ -52,6 +52,14 @@ const DEFAULT_DURATION = 320
 const PENDING_TIMEOUT_MS = 800
 const EASE = Easing.bezier(0.2, 0, 0, 1)
 
+function devWarn(message: string) {
+  const g = globalThis as { __DEV__?: boolean }
+  if (g.__DEV__ === undefined || g.__DEV__) {
+    // eslint-disable-next-line no-console
+    console.warn(`[shared-transitions] ${message}`)
+  }
+}
+
 export function SharedTransitionProvider({
   children,
 }: {
@@ -136,6 +144,13 @@ export function SharedTransitionProvider({
     (t: Transition) => {
       if (t.phase !== 'pending' || !t.sourceRect || !t.targetRect) return
       t.phase = 'opening'
+      const s = t.sourceRect
+      const d = t.targetRect
+      devWarn(
+        `morph "${t.id}" started: ${Math.round(s.width)}×${Math.round(s.height)}@${Math.round(s.x)},${Math.round(s.y)} → ` +
+          `${Math.round(d.width)}×${Math.round(d.height)}@${Math.round(d.x)},${Math.round(d.y)}. ` +
+          `If you see this but no animation, the overlay is being occluded by the pushed screen.`
+      )
       sync([...transitionsRef.current])
       const duration = t.config.duration ?? DEFAULT_DURATION
       // wait one frame so the OverlayHost renders the clone with both rects
@@ -177,7 +192,12 @@ export function SharedTransitionProvider({
       sync([...transitionsRef.current, t])
 
       source.measure().then((rect) => {
-        if (!rect) return // will be reaped by the pending timeout
+        if (!rect) {
+          devWarn(
+            `could not measure source "${source.id}" — falling back to a plain navigation.`
+          )
+          return // will be reaped by the pending timeout
+        }
         t.sourceRect = rect
         sync([...transitionsRef.current])
         maybeStart(t)
@@ -185,7 +205,15 @@ export function SharedTransitionProvider({
 
       setTimeout(() => {
         const cur = transitionsRef.current.find((x) => x.key === t.key)
-        if (cur && cur.phase === 'pending') abort(t.key)
+        if (cur && cur.phase === 'pending') {
+          if (!cur.target) {
+            devWarn(
+              `no destination <SharedElement id="${t.id}"> was mounted within ${PENDING_TIMEOUT_MS}ms. ` +
+                `Check the id matches on the detail screen, and that the route uses animation:"none".`
+            )
+          }
+          abort(t.key)
+        }
       }, PENDING_TIMEOUT_MS)
     },
     [sync, abort, maybeStart]
@@ -194,7 +222,12 @@ export function SharedTransitionProvider({
   const begin = React.useCallback(
     (id: string, config?: SharedTransitionConfig) => {
       const set = elementsRef.current.get(id)
-      if (!set || set.size === 0) return
+      if (!set || set.size === 0) {
+        devWarn(
+          `begin("${id}") ignored — no <SharedElement id="${id}"> is currently mounted to morph from.`
+        )
+        return
+      }
       // the source currently on screen is the most recently registered handle
       const source = Array.from(set)[set.size - 1]
       beginFromHandle(source, config)
@@ -212,6 +245,7 @@ export function SharedTransitionProvider({
       t.target = target
       target.measure().then((rect) => {
         if (!rect) {
+          devWarn(`could not measure destination "${target.id}" — no morph.`)
           abort(t.key)
           return
         }

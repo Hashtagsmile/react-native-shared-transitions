@@ -1,5 +1,6 @@
-import { View, Text, Image, Pressable, Dimensions, StyleSheet } from 'react-native'
+import { View, Text, Image, Pressable, Dimensions, StyleSheet, ScrollView } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
+import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated from 'react-native-reanimated'
 import { GestureDetector } from 'react-native-gesture-handler'
@@ -9,13 +10,12 @@ import {
   useSharedTransition,
 } from 'react-native-shared-transitions'
 import { Link } from 'react-native-shared-transitions/expo-router'
-import { getPin, relatedTo, imageUri } from '../../data/pins'
+import { getPin, relatedTo, imageUri, avatarUri, formatSaves } from '../../data/pins'
 
-const GAP = 12
-const { width, height } = Dimensions.get('window')
-const HERO_H = Math.round(height * 0.42)
+const GAP = 8
+const { width, height: screenH } = Dimensions.get('window')
+const HERO_H = Math.round(screenH * 0.52)
 const COL = (width - GAP * 3) / 2
-const REL_H = Math.round(COL * 1.15)
 
 export default function PinDetail() {
   const params = useLocalSearchParams<{ id: string }>()
@@ -30,138 +30,152 @@ export default function PinDetail() {
   })
   const { dismiss } = useSharedTransition()
   const related = relatedTo(id)
+  const close = () => dismiss(sharedId, () => router.back())
 
   if (!pin) return null
 
   return (
-    <Animated.View style={[styles.screen, contentStyle]}>
-      <GestureDetector gesture={gesture}>
-        <View style={styles.heroWrap}>
-          <SharedElement id={sharedId} borderRadius={0} style={styles.hero}>
-            <Image
-              source={{ uri: imageUri(pin.seed, width, HERO_H) }}
-              style={styles.fill}
-              resizeMode="cover"
-            />
-          </SharedElement>
+    <View style={styles.screen}>
+      <Animated.View style={[styles.fill, contentStyle]}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+          contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        >
+          {/* Hero — the shared element + swipe-to-dismiss */}
+          <GestureDetector gesture={gesture}>
+            <View style={[styles.heroWrap, { height: HERO_H }]}>
+              <SharedElement id={sharedId} borderRadius={0} style={styles.heroShared}>
+                <Image
+                  source={{ uri: imageUri(pin.seed, width, HERO_H) }}
+                  style={styles.fill}
+                  resizeMode="cover"
+                />
+              </SharedElement>
+            </View>
+          </GestureDetector>
 
-          <Pressable
-            style={[styles.close, { top: insets.top + 10 }]}
-            hitSlop={12}
-            onPress={() => dismiss(sharedId, () => router.back())}
-          >
-            <Text style={styles.closeText}>✕</Text>
-          </Pressable>
+          <View style={styles.body}>
+            {/* Action bar */}
+            <View style={styles.actions}>
+              <View style={styles.actionsLeft}>
+                <Ionicons name="heart-outline" size={26} color="#111" />
+                <Ionicons name="chatbubble-outline" size={24} color="#111" />
+                <Ionicons name="share-social-outline" size={24} color="#111" />
+              </View>
+              <Pressable style={styles.saveBtn}>
+                <Text style={styles.saveTxt}>Save</Text>
+              </Pressable>
+            </View>
 
-          <View style={styles.heroMeta}>
             <Text style={styles.title}>{pin.title}</Text>
-            <Text style={styles.author}>{pin.author}</Text>
-          </View>
-        </View>
-      </GestureDetector>
+            <Text style={styles.desc}>{pin.description}</Text>
 
-      <View style={styles.body}>
-        <Text style={styles.section}>More like this</Text>
-        <View style={styles.grid}>
-          {related.map((rp) => (
-            <Link.Zoom
-              key={rp.id}
-              href={`/pin/${rp.id}`}
-              id={`pin-${rp.id}`}
-              borderRadius={14}
-              duration={340}
-              style={[styles.relCard, { backgroundColor: rp.color }]}
-            >
-              <Image
-                source={{ uri: imageUri(rp.seed, COL, REL_H) }}
-                style={styles.fill}
-                resizeMode="cover"
-              />
-            </Link.Zoom>
-          ))}
+            {/* Author */}
+            <View style={styles.authorRow}>
+              <Image source={{ uri: avatarUri(pin.avatar) }} style={styles.avatar} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.authorName}>{pin.author}</Text>
+                <Text style={styles.authorSub}>{formatSaves(pin.saves)} saves</Text>
+              </View>
+              <Pressable style={styles.follow}>
+                <Text style={styles.followTxt}>Follow</Text>
+              </Pressable>
+            </View>
+
+            <Text style={styles.section}>More like this</Text>
+            <StaggeredRelated related={related} />
+          </View>
+        </ScrollView>
+      </Animated.View>
+
+      {/* Fixed top chrome — stays put while content fades on dismiss */}
+      <Pressable style={[styles.topBtn, { left: 12, top: insets.top + 8 }]} onPress={close} hitSlop={10}>
+        <Ionicons name="chevron-back" size={24} color="#111" />
+      </Pressable>
+      <Pressable style={[styles.topBtn, { right: 12, top: insets.top + 8 }]} hitSlop={10}>
+        <Ionicons name="ellipsis-horizontal" size={22} color="#111" />
+      </Pressable>
+    </View>
+  )
+}
+
+function StaggeredRelated({ related }: { related: ReturnType<typeof relatedTo> }) {
+  const columns: (typeof related)[] = [[], []]
+  related.forEach((p, i) => columns[i % 2].push(p))
+  return (
+    <View style={styles.grid}>
+      {columns.map((col, ci) => (
+        <View key={ci} style={styles.gridCol}>
+          {col.map((rp) => {
+            const h = Math.round(COL * rp.ratio)
+            return (
+              <Link.Zoom
+                key={rp.id}
+                href={`/pin/${rp.id}`}
+                id={`pin-${rp.id}`}
+                borderRadius={16}
+                duration={340}
+                style={[styles.relCard, { height: h, backgroundColor: rp.color }]}
+              >
+                <Image
+                  source={{ uri: imageUri(rp.seed, COL, h) }}
+                  style={styles.fill}
+                  resizeMode="cover"
+                />
+              </Link.Zoom>
+            )
+          })}
         </View>
-      </View>
-    </Animated.View>
+      ))}
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: '#fff',
+  screen: { flex: 1, backgroundColor: '#fff' },
+  fill: { flex: 1, width: '100%', height: '100%' },
+  heroWrap: { width, backgroundColor: '#eee' },
+  heroShared: { width, height: HERO_H, overflow: 'hidden' },
+  body: { paddingHorizontal: 16, paddingTop: 14 },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
   },
-  heroWrap: {
-    width,
-    height: HERO_H,
+  actionsLeft: { flexDirection: 'row', alignItems: 'center', gap: 20 },
+  saveBtn: {
+    backgroundColor: '#e60023',
+    paddingHorizontal: 20,
+    paddingVertical: 11,
+    borderRadius: 22,
   },
-  hero: {
-    width,
-    height: HERO_H,
-    overflow: 'hidden',
+  saveTxt: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  title: { fontSize: 26, fontWeight: '800', color: '#111', marginBottom: 6 },
+  desc: { fontSize: 15, lineHeight: 21, color: '#555', marginBottom: 18 },
+  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 26 },
+  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#eee' },
+  authorName: { fontSize: 15, fontWeight: '700', color: '#111' },
+  authorSub: { fontSize: 13, color: '#9a9a9a', marginTop: 1 },
+  follow: {
+    backgroundColor: '#efefef',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 20,
   },
-  fill: {
-    width: '100%',
-    height: '100%',
-  },
-  close: {
+  followTxt: { fontWeight: '700', fontSize: 14, color: '#111' },
+  section: { fontSize: 17, fontWeight: '800', color: '#111', marginBottom: 12, textAlign: 'center' },
+  grid: { flexDirection: 'row', gap: GAP },
+  gridCol: { flex: 1, gap: GAP },
+  relCard: { width: '100%', borderRadius: 16, overflow: 'hidden', marginBottom: GAP },
+  topBtn: {
     position: 'absolute',
-    left: 16,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.9)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  closeText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '700',
-    lineHeight: 18,
-  },
-  heroMeta: {
-    position: 'absolute',
-    left: 16,
-    bottom: 16,
-    right: 16,
-  },
-  title: {
-    color: '#fff',
-    fontSize: 24,
-    fontWeight: '800',
-    textShadowColor: 'rgba(0,0,0,0.4)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
-  },
-  author: {
-    color: '#f0f0f0',
-    fontSize: 14,
-    marginTop: 2,
-    textShadowColor: 'rgba(0,0,0,0.4)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
-  },
-  body: {
-    flex: 1,
-    paddingHorizontal: GAP,
-    paddingTop: 18,
-  },
-  section: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#161616',
-    marginBottom: 12,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-  },
-  relCard: {
-    width: COL,
-    height: REL_H,
-    borderRadius: 14,
-    overflow: 'hidden',
-    marginBottom: GAP,
   },
 })

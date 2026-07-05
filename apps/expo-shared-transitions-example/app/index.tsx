@@ -1,11 +1,13 @@
-import { View, Text, ScrollView, Dimensions, StyleSheet } from 'react-native'
+import { View, Text, ScrollView, Dimensions, StyleSheet, Pressable } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Link } from 'react-native-shared-transitions/expo-router'
 import { PINS, imageUri } from '../data/pins'
 import { PinCard } from '../components/PinCard'
 import { StaggeredGrid } from '../components/StaggeredGrid'
+import { TabBar } from '../components/TabBar'
 
-const GAP = 12
+const GAP = 8
 const { width } = Dimensions.get('window')
 const COL = (width - GAP * 3) / 2
 
@@ -14,61 +16,93 @@ export default function Feed() {
 
   return (
     <View style={styles.screen}>
+      {/* Search header */}
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+        <View style={styles.searchPill}>
+          <Ionicons name="search" size={18} color="#767676" />
+          <Text style={styles.searchText}>Search for ideas</Text>
+        </View>
+        <Pressable style={styles.iconBtn}>
+          <Ionicons name="options-outline" size={22} color="#111" />
+        </Pressable>
+      </View>
+
       <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 24 },
-        ]}
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 84 }]}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.title}>Discover</Text>
-        <Text style={styles.subtitle}>Tap a pin — it grows into the detail. Swipe down to close.</Text>
-
         <StaggeredGrid
           items={PINS}
           gap={GAP}
           renderItem={(pin) => {
             const height = Math.round(COL * pin.ratio)
             return (
-              <Link.Zoom
-                href={`/pin/${pin.id}`}
-                id={`pin-${pin.id}`}
-                borderRadius={18}
-                duration={360}
-                style={[styles.card, { height, backgroundColor: pin.color }]}
-              >
-                <PinCard uri={imageUri(pin.seed, COL, height)} />
-              </Link.Zoom>
+              <View style={styles.cell}>
+                <Link.Zoom
+                  href={`/pin/${pin.id}`}
+                  id={`pin-${pin.id}`}
+                  borderRadius={16}
+                  duration={360}
+                  style={[styles.card, { height, backgroundColor: pin.color }]}
+                >
+                  <PinCard uri={imageUri(pin.seed, COL, height)} />
+                </Link.Zoom>
+                <Text style={styles.cellTitle} numberOfLines={1}>
+                  {pin.title}
+                </Text>
+                <Text style={styles.cellAuthor} numberOfLines={1}>
+                  {pin.author}
+                </Text>
+              </View>
             )
           }}
         />
       </ScrollView>
+
+      <TabBar />
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: {
+  screen: { flex: 1, backgroundColor: '#fff' },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: GAP + 4,
+    paddingBottom: 10,
+  },
+  searchPill: {
     flex: 1,
-    backgroundColor: '#fff',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 44,
+    borderRadius: 22,
+    paddingHorizontal: 16,
+    backgroundColor: '#efefef',
   },
-  content: {
-    paddingHorizontal: GAP,
-  },
-  title: {
-    fontSize: 34,
-    fontWeight: '800',
-    color: '#161616',
-    marginBottom: 2,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#8a8a8a',
-    marginBottom: 16,
-  },
+  searchText: { color: '#767676', fontSize: 15, fontWeight: '500' },
+  iconBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  content: { paddingHorizontal: GAP },
+  cell: { marginBottom: 14 },
   card: {
     width: '100%',
-    borderRadius: 18,
+    borderRadius: 16,
     overflow: 'hidden',
+  },
+  cellTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#222',
+    marginTop: 6,
+    marginHorizontal: 4,
+  },
+  cellAuthor: {
+    fontSize: 12,
+    color: '#9a9a9a',
+    marginTop: 1,
+    marginHorizontal: 4,
   },
 })
