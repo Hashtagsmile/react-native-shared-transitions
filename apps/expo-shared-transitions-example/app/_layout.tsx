@@ -15,9 +15,11 @@ export default function RootLayout() {
             <Stack.Screen
               name="pin/[id]"
               options={{
-                // Let the shared-element morph be the ONLY motion, and use our own
-                // swipe-to-dismiss instead of the native back gesture.
-                animation: 'none',
+                // 'fade' keeps the FEED visible and cross-fades the detail in over
+                // it — so the card expands out of the feed (dimming via the backdrop)
+                // instead of over an opaque flash. Works in light OR dark. We use our
+                // own swipe-to-dismiss instead of the native back gesture.
+                animation: 'fade',
                 gestureEnabled: false,
               }}
             />
