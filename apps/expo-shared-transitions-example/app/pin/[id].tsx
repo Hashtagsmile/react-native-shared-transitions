@@ -14,7 +14,7 @@ import { getPin, relatedTo, imageUri, avatarUri, formatSaves } from '../../data/
 
 const GAP = 8
 const { width, height: screenH } = Dimensions.get('window')
-const HERO_H = Math.round(screenH * 0.52)
+const HERO_MAX = Math.round(screenH * 0.72)
 const COL = (width - GAP * 3) / 2
 
 export default function PinDetail() {
@@ -34,6 +34,10 @@ export default function PinDetail() {
 
   if (!pin) return null
 
+  // Match the hero's aspect ratio to the source card (1 : pin.ratio) so the image
+  // scales UNIFORMLY during the morph instead of re-cropping (which reads as a shift).
+  const heroH = Math.min(Math.round(width * pin.ratio), HERO_MAX)
+
   return (
     <View style={styles.screen}>
       <Animated.View style={[styles.fill, contentStyle]}>
@@ -44,10 +48,10 @@ export default function PinDetail() {
         >
           {/* Hero — the shared element + swipe-to-dismiss */}
           <GestureDetector gesture={gesture}>
-            <View style={[styles.heroWrap, { height: HERO_H }]}>
-              <SharedElement id={sharedId} borderRadius={0} style={styles.heroShared}>
+            <View style={[styles.heroWrap, { height: heroH }]}>
+              <SharedElement id={sharedId} borderRadius={0} style={[styles.heroShared, { height: heroH }]}>
                 <Image
-                  source={{ uri: imageUri(pin.seed, width, HERO_H) }}
+                  source={{ uri: imageUri(pin.seed, width, heroH) }}
                   style={styles.fill}
                   resizeMode="cover"
                 />
@@ -136,7 +140,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#fff' },
   fill: { flex: 1, width: '100%', height: '100%' },
   heroWrap: { width, backgroundColor: '#eee' },
-  heroShared: { width, height: HERO_H, overflow: 'hidden' },
+  heroShared: { width, overflow: 'hidden' },
   body: { paddingHorizontal: 16, paddingTop: 14 },
   actions: {
     flexDirection: 'row',

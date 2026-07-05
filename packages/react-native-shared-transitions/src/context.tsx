@@ -4,6 +4,7 @@ import { Host, Portal } from 'react-native-portalize'
 import {
   makeMutable,
   withSpring,
+  withTiming,
   runOnJS,
   type SharedValue,
 } from 'react-native-reanimated'
@@ -61,8 +62,8 @@ export const SharedTransitionContext: React.Context<SharedTransitionController |
 const PENDING_TIMEOUT_MS = 800
 // Snappy, organic decel with no overshoot — reads like the native Pinterest zoom.
 const MORPH_SPRING = {
-  damping: 26,
-  stiffness: 240,
+  damping: 30,
+  stiffness: 300,
   mass: 1,
   overshootClamping: true,
   restDisplacementThreshold: 0.01,
@@ -72,10 +73,13 @@ const MORPH_SPRING = {
 export function SharedTransitionProvider({
   children,
   debug = false,
+  dimColor,
 }: {
   children: React.ReactNode
   /** Show an on-screen overlay of engine events (dev only). */
   debug?: boolean
+  /** Backdrop color that dims in behind the morph (e.g. `'rgba(0,0,0,0.6)'`). Off if unset. */
+  dimColor?: string
 }) {
   const [transitions, setTransitions] = React.useState<Transition[]>([])
   const transitionsRef = React.useRef<Transition[]>([])
@@ -168,7 +172,8 @@ export function SharedTransitionProvider({
     if (!t) return
     t.phase = 'open'
     if (t.target) t.target.hidden.value = 0
-    t.cloneOpacity.value = 0
+    // Fade the clone + backdrop out (rather than snapping) so the dim eases away.
+    t.cloneOpacity.value = withTiming(0, { duration: 140 })
     devWarn(`✅ "${t.id}" MORPH COMPLETE — the transition WORKED.`)
   }, [])
 
@@ -395,7 +400,7 @@ export function SharedTransitionProvider({
       <Host>
         {children}
         <Portal>
-          <OverlayHost transitions={transitions} />
+          <OverlayHost transitions={transitions} dimColor={dimColor} />
           {debug ? <DebugHud /> : null}
         </Portal>
       </Host>

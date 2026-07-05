@@ -8,7 +8,7 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <SharedTransitionProvider>
+        <SharedTransitionProvider dimColor="rgba(0,0,0,0.6)">
           <StatusBar style="dark" />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#fff' } }}>
             <Stack.Screen name="index" />

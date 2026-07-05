@@ -6,20 +6,33 @@ import type { Transition } from '../context'
 /**
  * Renders one absolutely-positioned "clone" per live transition, morphing it from
  * the source rect to the target rect as `progress` animates 0→1. Sits in a Portal
- * above the whole app; never intercepts touches.
+ * above the whole app; never intercepts touches. An optional `dimColor` backdrop
+ * darkens the background as the card expands (and brightens back on dismiss).
  */
-export function OverlayHost({ transitions }: { transitions: Transition[] }) {
+export function OverlayHost({
+  transitions,
+  dimColor,
+}: {
+  transitions: Transition[]
+  dimColor?: string
+}) {
   if (transitions.length === 0) return null
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {transitions.map((t) => (
-        <Clone key={t.key} transition={t} />
+        <Clone key={t.key} transition={t} dimColor={dimColor} />
       ))}
     </View>
   )
 }
 
-function Clone({ transition }: { transition: Transition }) {
+function Clone({
+  transition,
+  dimColor,
+}: {
+  transition: Transition
+  dimColor?: string
+}) {
   const {
     sourceRect,
     targetRect,
@@ -53,21 +66,31 @@ function Clone({ transition }: { transition: Transition }) {
     opacity: progress.value,
   }))
 
+  // Backdrop dims in as the card expands, and out again as it settles/dismisses.
+  const backdropStyle = useAnimatedStyle(() => ({
+    opacity: progress.value * cloneOpacity.value,
+  }))
+
   // Nothing to show until the source has been measured.
   if (!sourceRect) return null
 
   return (
-    <Animated.View
-      pointerEvents="none"
-      style={[styles.clone, containerStyle]}
-    >
-      <View style={StyleSheet.absoluteFill}>{sourceNode}</View>
-      {targetNode ? (
-        <Animated.View style={[StyleSheet.absoluteFill, targetLayerStyle]}>
-          {targetNode}
-        </Animated.View>
+    <>
+      {dimColor ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: dimColor }, backdropStyle]}
+        />
       ) : null}
-    </Animated.View>
+      <Animated.View pointerEvents="none" style={[styles.clone, containerStyle]}>
+        <View style={StyleSheet.absoluteFill}>{sourceNode}</View>
+        {targetNode ? (
+          <Animated.View style={[StyleSheet.absoluteFill, targetLayerStyle]}>
+            {targetNode}
+          </Animated.View>
+        ) : null}
+      </Animated.View>
+    </>
   )
 }
 
