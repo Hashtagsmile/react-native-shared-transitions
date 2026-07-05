@@ -97,13 +97,13 @@ export function useSharedElementDismiss(
       })
   }, [progress, beginJS, cancelJS, popJS, completeJS, dismissDistance, threshold])
 
+  // Opacity only — do NOT scale. Scaling the content also scales the hero, which
+  // corrupts its measured rect (the clone morphs to a 90% target, then the real
+  // hero appears at 100% → a visible "resize" pop at the end of the morph).
   const contentStyle = useAnimatedStyle(() => {
-    if (!progress) return { opacity: 1, transform: [{ scale: 1 }] }
+    if (!progress) return { opacity: 1 }
     const p = progress.value
-    return {
-      opacity: interpolate(p, [0, 1], [0.25, 1], Extrapolation.CLAMP),
-      transform: [{ scale: interpolate(p, [0, 1], [0.9, 1], Extrapolation.CLAMP) }],
-    }
+    return { opacity: interpolate(p, [0, 1], [0.4, 1], Extrapolation.CLAMP) }
   })
 
   return { gesture, contentStyle }
