@@ -8,18 +8,17 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <SharedTransitionProvider dimColor="rgba(0,0,0,0.6)">
+        <SharedTransitionProvider>
           <StatusBar style="dark" />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#fff' } }}>
             <Stack.Screen name="index" />
             <Stack.Screen
               name="pin/[id]"
               options={{
-                // 'fade' keeps the FEED visible and cross-fades the detail in over
-                // it — so the card expands out of the feed (dimming via the backdrop)
-                // instead of over an opaque flash. Works in light OR dark. We use our
-                // own swipe-to-dismiss instead of the native back gesture.
-                animation: 'fade',
+                // Instant screen swap so the shared-element morph is the ONLY motion —
+                // no dim/fade brightness pulsing. On dismiss the pop-first flow reveals
+                // the feed instantly and the hero springs back onto its card over it.
+                animation: 'none',
                 gestureEnabled: false,
               }}
             />
