@@ -1,13 +1,15 @@
 import * as React from 'react'
 import { Pressable, type StyleProp, type ViewStyle } from 'react-native'
-import { Link as ExpoLink } from 'expo-router'
+import { Link as ExpoLink, useRouter } from 'expo-router'
 import { SharedElement } from '../SharedElement'
 import { useSharedTransition } from '../useSharedTransition'
 import type { SharedTransitionType } from '../types'
 
 type ExpoLinkProps = React.ComponentProps<typeof ExpoLink>
 
-export type LinkZoomProps = Omit<ExpoLinkProps, 'children' | 'asChild' | 'style'> & {
+export type LinkZoomProps = {
+  /** Route to navigate to (same as Expo Router's Link href). */
+  href: ExpoLinkProps['href']
   /** Match id — must equal the `<SharedElement id>` on the destination hero. */
   id: string
   /** Corner radius to interpolate during the morph. Default 0. */
@@ -18,47 +20,47 @@ export type LinkZoomProps = Omit<ExpoLinkProps, 'children' | 'asChild' | 'style'
   duration?: number
   /** Box style for the shared element (its child should fill it, e.g. width/height `'100%'`). */
   style?: StyleProp<ViewStyle>
+  onPress?: () => void
   children: React.ReactNode
 }
 
 /**
- * An Expo Router `<Link>` that registers its child as a shared-element source and
- * fires the transition on press, then navigates to `href` — where a
- * `<SharedElement id>` with the same id morphs in.
+ * A pressable that registers its child as a shared-element source, fires the
+ * transition, then navigates to `href` — where a `<SharedElement id>` with the
+ * same id morphs in. Navigates imperatively (via `useRouter`) so `begin()` is
+ * guaranteed to run before navigation.
  */
 export function LinkZoom({
   id,
+  href,
   borderRadius,
   type,
   duration,
   onPress,
   children,
   style,
-  ...linkProps
 }: LinkZoomProps) {
   const { begin } = useSharedTransition()
+  const router = useRouter()
 
   return (
-    <ExpoLink
-      {...(linkProps as ExpoLinkProps)}
-      asChild
-      onPress={(e) => {
+    <Pressable
+      onPress={() => {
         begin(id, { type, duration })
-        onPress?.(e)
+        onPress?.()
+        router.push(href)
       }}
     >
-      <Pressable>
-        <SharedElement
-          id={id}
-          borderRadius={borderRadius}
-          type={type}
-          duration={duration}
-          style={style}
-        >
-          {children}
-        </SharedElement>
-      </Pressable>
-    </ExpoLink>
+      <SharedElement
+        id={id}
+        borderRadius={borderRadius}
+        type={type}
+        duration={duration}
+        style={style}
+      >
+        {children}
+      </SharedElement>
+    </Pressable>
   )
 }
 

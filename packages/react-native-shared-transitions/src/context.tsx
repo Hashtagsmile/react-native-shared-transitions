@@ -166,7 +166,10 @@ export function SharedTransitionProvider({
 
   const beginFromHandle = React.useCallback(
     (source: SharedElementHandle, override?: SharedTransitionConfig) => {
-      if (reduceMotionRef.current) return
+      if (reduceMotionRef.current) {
+        devWarn(`reduce-motion is ON — skipping morph for "${source.id}".`)
+        return
+      }
       // one transition per source at a time
       if (transitionsRef.current.some((t) => t.source === source)) return
       const config = { ...source.getConfig(), ...override }
@@ -221,6 +224,7 @@ export function SharedTransitionProvider({
 
   const begin = React.useCallback(
     (id: string, config?: SharedTransitionConfig) => {
+      devWarn(`begin("${id}") called`)
       const set = elementsRef.current.get(id)
       if (!set || set.size === 0) {
         devWarn(
