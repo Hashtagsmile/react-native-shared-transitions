@@ -63,13 +63,10 @@ export function useSharedElementDismiss(
 
   const beginJS = React.useCallback(() => controller?.beginDismiss(id), [controller, id])
   const cancelJS = React.useCallback(() => controller?.cancelDismiss(id), [controller, id])
-  // Reveal happens via the detail's fading background (driven by progress), so we
-  // pop only at the very end — by then the detail is transparent and the feed is
-  // already fully shown behind it.
-  const finishJS = React.useCallback(() => {
-    controller?.completeDismiss(id)
-    onCloseRef.current?.()
-  }, [controller, id])
+  // On release-to-dismiss we pop FIRST (feed appears behind), then let the clone
+  // spring back onto the source card over the feed, then finalize.
+  const popJS = React.useCallback(() => onCloseRef.current?.(), [])
+  const completeJS = React.useCallback(() => controller?.completeDismiss(id), [controller, id])
 
   const gesture = React.useMemo(() => {
     const pan = Gesture.Pan().activeOffsetY(12).failOffsetY(-12)
@@ -88,8 +85,9 @@ export function useSharedElementDismiss(
         'worklet'
         const shouldDismiss = e.translationY > threshold || e.velocityY > 800
         if (shouldDismiss) {
+          runOnJS(popJS)()
           progress.value = withSpring(0, RELEASE_SPRING, (f) => {
-            if (f) runOnJS(finishJS)()
+            if (f) runOnJS(completeJS)()
           })
         } else {
           progress.value = withSpring(1, RELEASE_SPRING, (f) => {
@@ -97,7 +95,7 @@ export function useSharedElementDismiss(
           })
         }
       })
-  }, [progress, beginJS, cancelJS, finishJS, dismissDistance, threshold])
+  }, [progress, beginJS, cancelJS, popJS, completeJS, dismissDistance, threshold])
 
   // Opacity only — do NOT scale. Scaling the content also scales the hero, which
   // corrupts its measured rect (the clone morphs to a 90% target, then the real
@@ -108,11 +106,5 @@ export function useSharedElementDismiss(
     return { opacity: interpolate(p, [0, 1], [0.4, 1], Extrapolation.CLAMP) }
   })
 
-  // Opacity for the detail's OWN background layer: fades in with the morph and out
-  // on dismiss, so the transparently-presented detail reveals the feed smoothly.
-  const backgroundStyle = useAnimatedStyle(() => ({
-    opacity: progress ? progress.value : 1,
-  }))
-
-  return { gesture, contentStyle, backgroundStyle }
+  return { gesture, contentStyle }
 }

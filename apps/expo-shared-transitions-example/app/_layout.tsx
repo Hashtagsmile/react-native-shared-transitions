@@ -15,14 +15,11 @@ export default function RootLayout() {
             <Stack.Screen
               name="pin/[id]"
               options={{
-                // Present the detail TRANSPARENTLY over the feed so the feed stays
-                // visible behind it. The detail draws its own background (faded in by
-                // the morph, out on dismiss), so the card expands out of the feed and
-                // the feed emerges smoothly as you swipe back — theme-agnostic, no flash.
-                presentation: 'transparentModal',
+                // Instant screen swap so the shared-element morph is the ONLY motion —
+                // no dim/fade brightness pulsing. On dismiss the pop-first flow reveals
+                // the feed instantly and the hero springs back onto its card over it.
                 animation: 'none',
                 gestureEnabled: false,
-                contentStyle: { backgroundColor: 'transparent' },
               }}
             />
           </Stack>
