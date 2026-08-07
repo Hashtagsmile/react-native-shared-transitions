@@ -28,6 +28,22 @@ jest.mock('react-native-reanimated', () => {
         return {}
       }
     },
+    useAnimatedRef: () => React.useRef(null),
+    // On the UI thread this reads a live layout; off it there is nothing to
+    // measure, so hand back a fixed frame that keeps the interpolation maths
+    // exercised rather than short-circuited.
+    measure: () => ({
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      pageX: 0,
+      pageY: 0,
+    }),
+    runOnUI:
+      (fn) =>
+      (...args) =>
+        fn(...args),
     makeMutable: (v) => makeSV(v),
     withTiming: (to) => to,
     withSpring: (to) => to,
