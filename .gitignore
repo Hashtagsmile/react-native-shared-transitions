@@ -42,6 +42,7 @@ Thumbs.db
 build/
 dist/
 *.tgz
+packages/react-native-shared-transitions/lib/
 
 # Logs
 logs

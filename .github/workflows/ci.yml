@@ -17,7 +17,8 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [18.x, 20.x, 22.x]
+        # react-native-builder-bob needs Node 22.22.2+ or 24.15+.
+        node-version: [22.x, 24.x]
 
     steps:
       - uses: actions/checkout@v4
@@ -43,11 +44,8 @@ jobs:
       - name: Build library
         run: npm run build
 
-      - name: Verify build output
-        run: |
-          test -f packages/react-native-shared-transitions/dist/index.js
-          test -f packages/react-native-shared-transitions/dist/index.mjs
-          test -f packages/react-native-shared-transitions/dist/index.d.ts
-
+      # `bob build` already fails if main, types or exports['.'] point at a file
+      # it didn't write. This checks the tarball: every entry point (the
+      # /expo-router one too) ships, tests and configs don't.
       - name: Check publish contents
-        run: npm pack --dry-run --workspace packages/react-native-shared-transitions
+        run: npm run check:package

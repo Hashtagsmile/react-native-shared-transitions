@@ -7,14 +7,16 @@ Thanks for your interest in improving `react-native-shared-transitions`! 🎉
 ```sh
 git clone https://github.com/Hashtagsmile/react-native-shared-transitions.git
 cd react-native-shared-transitions
-npm install
-npm run build          # build the library
+npm install            # also builds the library
 npm run example        # run the Expo example on a device/simulator
 ```
 
+Requires Node 22.22.2+ or 24.15+ (react-native-builder-bob).
+
 The example app (`apps/expo-shared-transitions-example`) is the primary manual test harness. It links
-the library via `file:` and imports the built `dist`, so re-run `npm run build` (or
-`npm run example-clean`) after changing library source.
+the library via `file:`. On iOS and Android it runs the library's source, so changes hot-reload; the
+web build and the example's types read the built `lib`, so re-run `npm run build` (or
+`npm run example-clean`) after changing the library when you work on those.
 
 ## Before opening a PR
 
@@ -25,6 +27,7 @@ npm run type-check
 npm run lint
 npm run test
 npm run build
+npm run check:package
 ```
 
 Please verify behavioural changes on **both iOS and Android** — cross-platform parity is the whole
