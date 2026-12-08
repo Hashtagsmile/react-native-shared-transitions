@@ -50,8 +50,12 @@ export interface UseSharedElementDismissOptions {
 
 /**
  * Interactive swipe-down-to-dismiss for a detail screen. Attach `gesture` to a
- * `GestureDetector` around the hero, and (optionally) `contentStyle` to the
- * surrounding content so it fades as the hero shrinks back.
+ * `GestureDetector` around the hero, `contentStyle` to the surrounding content,
+ * and `backgroundStyle` to the screen's own background layer. The route is
+ * presented see-through (`presentation: 'transparentModal'`, transparent
+ * `contentStyle`), so as the transition's progress fades the background and
+ * content in and out, the previous screen shows through: the card grows out of
+ * it, and it emerges as the hero shrinks back.
  *
  * When the hero is inside a scroll view, also wrap that scroll view in a
  * `GestureDetector` with `scrollGesture`, and make it an `Animated.ScrollView`
@@ -73,10 +77,13 @@ export function useSharedElementDismiss(
 
   const beginJS = React.useCallback(() => controller?.beginDismiss(id), [controller, id])
   const cancelJS = React.useCallback(() => controller?.cancelDismiss(id), [controller, id])
-  // On release-to-dismiss we pop FIRST (feed appears behind), then let the clone
-  // spring back onto the source card over the feed, then finalize.
-  const popJS = React.useCallback(() => onCloseRef.current?.(), [])
-  const completeJS = React.useCallback(() => controller?.completeDismiss(id), [controller, id])
+  // The previous screen emerges through the fading background as the clone
+  // springs back onto its card; pop only at the end, when the destination is
+  // invisible (see the provider's `dismiss`).
+  const finishJS = React.useCallback(() => {
+    controller?.completeDismiss(id)
+    onCloseRef.current?.()
+  }, [controller, id])
 
   // Where the current touch went down, and whether the pan has already taken it
   // or let it go: the decision is made once per touch.
@@ -146,9 +153,8 @@ export function useSharedElementDismiss(
         'worklet'
         const shouldDismiss = e.translationY > threshold || e.velocityY > 800
         if (shouldDismiss) {
-          runOnJS(popJS)()
           progress.value = withSpring(0, RELEASE_SPRING, (f) => {
-            if (f) runOnJS(completeJS)()
+            if (f) runOnJS(finishJS)()
           })
         } else {
           progress.value = withSpring(1, RELEASE_SPRING, (f) => {
@@ -157,16 +163,26 @@ export function useSharedElementDismiss(
         }
       })
     return { gesture: pan, scrollGesture: scroll }
-  }, [progress, beginJS, cancelJS, popJS, completeJS, dismissDistance, threshold, touchStart, scrollY])
+  }, [progress, beginJS, cancelJS, finishJS, dismissDistance, threshold, touchStart, scrollY])
 
   // Opacity only — do NOT scale. Scaling the content also scales the hero, which
   // corrupts its measured rect (the clone morphs to a 90% target, then the real
   // hero appears at 100% → a visible "resize" pop at the end of the morph).
+  // From 0: the screen is see-through, so any content left visible at the start
+  // would float over the previous screen. It fades over the top 35% of the
+  // progress, well ahead of the background: a swipe clears the text almost at
+  // once and leaves only the image over the emerging screen, and on open the
+  // text fades in as the card lands rather than over the previous screen.
   const contentStyle = useAnimatedStyle(() => {
     if (!progress) return { opacity: 1 }
-    const p = progress.value
-    return { opacity: interpolate(p, [0, 1], [0.4, 1], Extrapolation.CLAMP) }
+    return { opacity: interpolate(progress.value, [0.65, 1], [0, 1], Extrapolation.CLAMP) }
   })
 
-  return { gesture, scrollGesture, scrollHandler, contentStyle }
+  // The screen's own background layer: fades in with the morph and out on
+  // dismiss, so the see-through screen reveals the previous one smoothly.
+  const backgroundStyle = useAnimatedStyle(() => ({
+    opacity: progress ? progress.value : 1,
+  }))
+
+  return { gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle }
 }

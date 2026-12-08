@@ -34,6 +34,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   no watch mode, so `npm run dev` is gone. The build needs Node 22.22.2+ or 24.15+, so CI runs on
   Node 22 and 24 instead of 18, 20 and 22. CI runs `npm run check:package`, which fails if an entry
   point is missing from the tarball or a test or config file is in it.
+- **The detail route is presented see-through, and the card grows out of the visible feed.** The
+  route now takes `presentation: 'transparentModal'`, `animation: 'none'` and a transparent
+  `contentStyle`, and the detail screen draws its own background layer with the new `backgroundStyle`
+  from `useSharedElementDismiss`, which fades in with the morph and out on dismiss. On the way back
+  the feed emerges behind the shrinking image, and the route is popped only when the reverse morph
+  ends (it used to be popped first). `contentStyle` now fades the rest of the page over the top 35%
+  of the transition, so a swipe clears the text almost at once and leaves only the image over the
+  feed. On iOS the morph is drawn in react-native-screens' `FullWindowOverlay`, a window above the
+  modal; on Android it stays in the portal. **New peer dependency:** `react-native-screens`
+  (≥ 3.29), already in every Expo Router and React Navigation native-stack app. The README's quick
+  start shows the new route options and background layer.
 
 ### Fixed
 - **Swipe-to-dismiss works with a slow drag when the hero is inside a scroll view.** The scroll
@@ -49,10 +60,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   only appeared once both ends were measured, 70–110 ms later behind the detail screen's mount, so
   its slot sat empty. It now stays until the clone, drawn exactly over it, starts to move. Checked
   frame by frame in an iOS simulator recording.
+- **No blended frame as the detail opens or closes on iOS.** With the detail on a stack route with
+  `animation: 'none'`, react-native-screens ran a zero-length fade that showed one frame of the feed
+  and the detail mixed (8–25 ms in simulator recordings). The see-through modal above has no such
+  frame. Checked frame by frame on the iOS simulator: open, back button, slow swipe, cancelled swipe
+  and a chain from a detail's "More like this" grid and back; not yet on Android.
 
 ### Known limitations
-- On iOS, with the detail route on `animation: 'none'`, one blended frame of the feed and the detail
-  can show as the detail is pushed or popped (8–25 ms in simulator recordings): react-native-screens
-  runs `none` as a zero-length fade.
+- Going back from a detail scrolled so far that the hero is off-screen, the clone starts where the
+  hero was before scrolling and flies from there to the card.
 - Return-to-scrolled-source, distinct `zoom`/`containerTransform` quality tiers, and a
   `@react-navigation`-core adapter are planned for upcoming releases.

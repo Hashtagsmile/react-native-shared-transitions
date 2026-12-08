@@ -1,6 +1,7 @@
 import React from 'react'
-import { AccessibilityInfo } from 'react-native'
+import { AccessibilityInfo, Platform } from 'react-native'
 import { Host, Portal } from 'react-native-portalize'
+import { FullWindowOverlay } from 'react-native-screens'
 import {
   makeMutable,
   withSpring,
@@ -360,14 +361,19 @@ export function SharedTransitionProvider({
         return
       }
       beginDismiss(id)
-      // Pop FIRST so the reverse morph plays over the previous screen (the feed),
-      // not over the detail's white background. beginDismiss set phase to
-      // 'dismissing', so the destination unmounting here won't tear the clone down.
-      onClose?.()
+      // The destination is presented see-through over the previous screen and its
+      // background fades out with `progress` (useSharedElementDismiss's
+      // backgroundStyle), so the previous screen emerges as the hero shrinks. Pop
+      // only at the end, when the destination is invisible: popping first made
+      // the navigator's own (zero-length) transition flash a blended frame.
+      const finish = () => {
+        completeDismiss(id)
+        onClose?.()
+      }
       const progress = t.progress
       progress.value = withSpring(0, MORPH_SPRING, (finished) => {
         'worklet'
-        if (finished) runOnJS(completeDismiss)(id)
+        if (finished) runOnJS(finish)()
       })
     },
     [beginDismiss, completeDismiss]
@@ -405,7 +411,17 @@ export function SharedTransitionProvider({
       <Host>
         {children}
         <Portal>
-          <OverlayHost transitions={transitions} dimColor={dimColor} />
+          {transitions.length === 0 ? null : Platform.OS === 'ios' ? (
+            // On iOS the destination is a modal, which UIKit draws above the app's
+            // root view (and this portal with it). FullWindowOverlay is a window
+            // above everything, so the clone stays visible over the modal. Mounted
+            // only while a transition is live.
+            <FullWindowOverlay>
+              <OverlayHost transitions={transitions} dimColor={dimColor} />
+            </FullWindowOverlay>
+          ) : (
+            <OverlayHost transitions={transitions} dimColor={dimColor} />
+          )}
           {debug ? <DebugHud /> : null}
         </Portal>
       </Host>

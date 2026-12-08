@@ -25,9 +25,10 @@ export default function PinDetail() {
   const pin = getPin(id)
   const sharedId = `pin-${id}`
 
-  const { gesture, scrollGesture, scrollHandler, contentStyle } = useSharedElementDismiss(sharedId, {
-    onClose: () => router.back(),
-  })
+  const { gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle } =
+    useSharedElementDismiss(sharedId, {
+      onClose: () => router.back(),
+    })
   const { dismiss } = useSharedTransition()
   const related = relatedTo(id)
   const close = () => dismiss(sharedId, () => router.back())
@@ -40,6 +41,10 @@ export default function PinDetail() {
 
   return (
     <View style={styles.screen}>
+      {/* The screen's own background: the route is presented see-through, and
+          this fades in with the morph and out on dismiss, so the card grows out
+          of the feed and the feed emerges as it shrinks back. */}
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.bg, backgroundStyle]} />
       <Animated.View style={[styles.fill, contentStyle]}>
         {/* scrollGesture + scrollHandler: a downward drag on the hero dismisses
             at the top and scrolls otherwise, instead of racing the scroll view. */}
@@ -99,13 +104,16 @@ export default function PinDetail() {
         </GestureDetector>
       </Animated.View>
 
-      {/* Fixed top chrome — stays put while content fades on dismiss */}
-      <Pressable style={[styles.topBtn, { left: 12, top: insets.top + 8 }]} onPress={close} hitSlop={10}>
-        <Ionicons name="chevron-back" size={24} color="#111" />
-      </Pressable>
-      <Pressable style={[styles.topBtn, { right: 12, top: insets.top + 8 }]} hitSlop={10}>
-        <Ionicons name="ellipsis-horizontal" size={22} color="#111" />
-      </Pressable>
+      {/* Fixed top chrome — stays put while the content scrolls; fades with the
+          page so it doesn't float over the feed at the start or end. */}
+      <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, contentStyle]}>
+        <Pressable style={[styles.topBtn, { left: 12, top: insets.top + 8 }]} onPress={close} hitSlop={10}>
+          <Ionicons name="chevron-back" size={24} color="#111" />
+        </Pressable>
+        <Pressable style={[styles.topBtn, { right: 12, top: insets.top + 8 }]} hitSlop={10}>
+          <Ionicons name="ellipsis-horizontal" size={22} color="#111" />
+        </Pressable>
+      </Animated.View>
     </View>
   )
 }
@@ -143,9 +151,12 @@ function StaggeredRelated({ related }: { related: ReturnType<typeof relatedTo> }
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fff' },
+  // Transparent: the route is presented see-through and `bg` is the background.
+  screen: { flex: 1, backgroundColor: 'transparent' },
+  bg: { backgroundColor: '#fff' },
   fill: { flex: 1, width: '100%', height: '100%' },
-  heroWrap: { width, backgroundColor: '#eee' },
+  // No placeholder color: it would fade in as a grey box around the growing card.
+  heroWrap: { width },
   heroShared: { width, overflow: 'hidden' },
   body: { paddingHorizontal: 16, paddingTop: 14 },
   actions: {

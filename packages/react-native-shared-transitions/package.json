@@ -66,7 +66,8 @@
     "react-native": ">=0.70.0 <1",
     "react-native-gesture-handler": ">=2.0.0",
     "react-native-portalize": ">=1.0.0",
-    "react-native-reanimated": ">=3.6.0"
+    "react-native-reanimated": ">=3.6.0",
+    "react-native-screens": ">=3.29.0"
   },
   "peerDependenciesMeta": {
     "expo-router": {
@@ -89,6 +90,7 @@
     "react-native-gesture-handler": "~2.28.0",
     "react-native-portalize": "^1.0.7",
     "react-native-reanimated": "~4.1.1",
+    "react-native-screens": "~4.16.0",
     "react-native-worklets": "0.5.1",
     "react-test-renderer": "19.1.0",
     "rimraf": "^6.0.0",
