@@ -1,58 +1,79 @@
 # react-native-shared-transitions
 
-[![npm](https://img.shields.io/npm/v/react-native-shared-transitions.svg)](https://www.npmjs.com/package/react-native-shared-transitions)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](../../CONTRIBUTING.md)
+[![npm version](https://img.shields.io/npm/v/react-native-shared-transitions.svg)](https://www.npmjs.com/package/react-native-shared-transitions)
+[![CI](https://github.com/Hashtagsmile/react-native-shared-transitions/actions/workflows/ci.yml/badge.svg)](https://github.com/Hashtagsmile/react-native-shared-transitions/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/Hashtagsmile/react-native-shared-transitions/blob/main/LICENSE)
 
-Pinterest-style **shared-element transitions** for React Native & Expo Router. Wrap a card, it
-morphs into the detail screen's hero — and shrinks back when you swipe down. **The same, on iOS and
-Android.** No native module, no build flag, no experimental feature to enable.
+Pinterest-style shared-element transitions for React Native and Expo Router. Tap a card and it grows
+into the detail screen's hero; swipe the hero down and it shrinks back into the card. The transition
+looks the same on iOS and Android, with no native module and no experimental flag.
 
 ```tsx
-<Link.Zoom href={`/pin/${id}`} id={`pin-${id}`} style={{ width: '100%', height, borderRadius: 18 }}>
-  <Image source={{ uri }} style={{ width: '100%', height: '100%' }} />
+<Link.Zoom href={`/pin/${pin.id}`} id={`pin-${pin.id}`} borderRadius={16} style={styles.card}>
+  <Image source={{ uri: pin.uri }} style={{ width: '100%', height: '100%' }} />
 </Link.Zoom>
 ```
 
-## Why use this
+## Features
 
-The "tap a pin, it grows into the detail" transition is one of the most-wanted, least-solved things
-in React Native. Here's the honest landscape in 2026 — and where this library fits:
+- **The same on iOS and Android.** A Reanimated overlay animates position, size and corner radius
+  above the navigator, so both platforms render the same frames.
+- **Swipe down to dismiss.** The reverse morph follows your finger. Inside a `ScrollView`,
+  `FlashList` or `FlatList`, the swipe closes the screen at the top and scrolls the content
+  otherwise.
+- **Android back button** plays the reverse morph too.
+- **Chains.** Cards on a detail screen open further details, and each one closes back into the card
+  it came from.
+- **Expo Router or any navigator.** Use `Link.Zoom` with Expo Router, or the imperative API with
+  React Navigation and others.
+- **Safe fallback.** With no matching hero on the next screen, or with Reduce Motion on, it's a
+  plain navigation.
 
-| Option | iOS | Android | Production-ready | Notes |
-|---|---|---|---|---|
-| Expo Router `Link.AppleZoom` | ✅ (iOS 18+) | ❌ | Alpha | Wraps the native iOS 18 zoom API. On Android and iOS 17 it silently falls back to a plain push, and it can't coexist with header bars. |
-| Reanimated `sharedTransitionTag` | ⚠️ | ⚠️ | ❌ Experimental | Behind the `ENABLE_SHARED_ELEMENT_TRANSITIONS` flag; not recommended for production by the maintainers. Tied to `native-stack`, not the `Link` surface. |
-| `react-native-shared-element` | ✅ | ✅ | ❌ Unmaintained | No New-Architecture / Fabric support; last release 2023. |
-| **`react-native-shared-transitions`** | ✅ | ✅ | ✅ | JS/Reanimated-driven overlay, decoupled from the navigator → **identical on both platforms**, New-Arch-clean, works with the Expo Router `Link` you already use. |
+## How it compares
 
-**Reach for a native library instead** if you only target iOS 18+ and want the exact system zoom
-(`Link.AppleZoom` is great there). This library exists for everyone who needs the same feel on
-**Android too**, today.
+- Expo Router's `Link.AppleZoom` uses iOS 18's native zoom transition. It's iOS only: on Android it
+  falls back to a plain push.
+- Reanimated's `sharedTransitionTag` is experimental and sits behind a feature flag.
+- `react-native-shared-element` doesn't support the New Architecture.
 
-## Install
+If you only target iOS 18 and later, the native zoom is a good choice. This library is for apps that
+want the same transition on Android.
+
+## Requirements
+
+- The New Architecture (the default since React Native 0.76 and Expo SDK 52)
+- `react-native-reanimated` 3.6 or later, with its Babel plugin
+- `react-native-gesture-handler` 2 or later
+- `react-native-screens` 3.29 or later
+- `react-native-portalize` 1 or later
+- `expo-router`, only for the `react-native-shared-transitions/expo-router` entry
+
+Developed and tested with Expo SDK 54 (React Native 0.81, Reanimated 4.1, Gesture Handler 2.28).
+
+## Installation
+
+With Expo:
 
 ```sh
-npm install react-native-shared-transitions
+npx expo install react-native-shared-transitions react-native-reanimated react-native-gesture-handler react-native-screens react-native-portalize
 ```
 
-Peer dependencies (you almost certainly already have these in an Expo/Reanimated app):
+Without Expo:
 
 ```sh
-npx expo install react-native-reanimated react-native-gesture-handler react-native-portalize react-native-screens
+npm install react-native-shared-transitions react-native-reanimated react-native-gesture-handler react-native-screens react-native-portalize
 ```
 
-(`react-native-screens` is already in every Expo Router and React Navigation native-stack app.)
+Expo's Babel preset already includes Reanimated's plugin. Without Expo, add it to `babel.config.js`
+as Reanimated's installation guide describes.
 
-Requires the New Architecture (default in Expo SDK 52+ / React Native 0.76+) and the Reanimated
-worklets Babel plugin in your `babel.config.js`.
+## Quick start with Expo Router
 
-## Quick start (2 minutes)
-
-**1. Mount the provider once**, inside your gesture root:
+### 1. Add the provider and present the detail screen see-through
 
 ```tsx
 // app/_layout.tsx
+import { Stack } from 'expo-router'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SharedTransitionProvider } from 'react-native-shared-transitions'
 
@@ -78,109 +99,108 @@ export default function RootLayout() {
 }
 ```
 
-> The detail route is presented **see-through, with no animation of its own**: the morph is the
-> only motion. The detail draws its own background (step 3), which fades in as the card grows out of
-> the feed and out as it shrinks back, so the feed stays visible behind the card both ways. A modal
-> also avoids a blended frame that a stack screen with `animation: 'none'` gets on iOS.
-> `gestureEnabled: false` keeps the native back gesture from fighting the swipe-to-dismiss. On iOS
-> the morph is drawn in react-native-screens' `FullWindowOverlay`, above the modal.
+The detail screen has no animation of its own, so the morph is the only motion. It's transparent,
+so the feed stays visible while the card grows out of it; the screen draws its own background, which
+fades in and out with the morph (step 3). `gestureEnabled: false` stops the native back swipe from
+competing with swipe-to-dismiss.
 
-**2. Wrap the source card** with `Link.Zoom` (from the `/expo-router` entry):
+### 2. Wrap the card
 
 ```tsx
+import { Image } from 'react-native'
 import { Link } from 'react-native-shared-transitions/expo-router'
 
 <Link.Zoom
   href={`/pin/${pin.id}`}
   id={`pin-${pin.id}`}
-  borderRadius={18}
-  style={{ width: '100%', height, borderRadius: 18, overflow: 'hidden' }}
+  borderRadius={16}
+  style={{ width: '100%', height: 240, borderRadius: 16, overflow: 'hidden' }}
 >
   <Image source={{ uri: pin.uri }} style={{ width: '100%', height: '100%' }} />
 </Link.Zoom>
 ```
 
-**3. Mark the destination hero** with the same `id`, give the screen its own background, and add
-swipe-to-dismiss:
+### 3. Mark the hero on the detail screen
+
+Give the hero the same `id` as the card:
 
 ```tsx
-import { StyleSheet, View } from 'react-native'
+// app/pin/[id].tsx
+import { Image, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { useLocalSearchParams } from 'expo-router'
 import Animated from 'react-native-reanimated'
 import { GestureDetector } from 'react-native-gesture-handler'
 import { SharedElement } from 'react-native-shared-transitions'
 import { useSharedElementDismiss } from 'react-native-shared-transitions/expo-router'
 
 export default function PinDetail() {
-  const id = usePinId()
+  const { id } = useLocalSearchParams<{ id: string }>()
+  const { width } = useWindowDimensions()
+  const pin = usePin(id) // your data
   const { gesture, contentStyle, backgroundStyle } = useSharedElementDismiss(`pin-${id}`)
 
   return (
     <View style={{ flex: 1 }}>
-      {/* the screen's background, faded by the transition */}
+      {/* The screen's background, faded in and out by the morph */}
       <Animated.View
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, { backgroundColor: '#fff' }, backgroundStyle]}
       />
       <Animated.View style={[{ flex: 1 }, contentStyle]}>
         <GestureDetector gesture={gesture}>
-          <SharedElement id={`pin-${id}`} style={{ width, height: HERO_H }}>
-            <Image source={{ uri }} style={{ width: '100%', height: '100%' }} />
+          <SharedElement id={`pin-${id}`} style={{ width, height: width * pin.aspectRatio }}>
+            <Image source={{ uri: pin.uri }} style={{ width: '100%', height: '100%' }} />
           </SharedElement>
         </GestureDetector>
-        {/* ...rest of the detail... */}
+        {/* The rest of the detail screen */}
       </Animated.View>
     </View>
   )
 }
 ```
 
-`contentStyle` fades the rest of the page in as the card lands and clears it as soon as a swipe
-starts, so only the image floats over the emerging feed. Put anything fixed on top (a back button)
-under `contentStyle` too.
+Tapping the card now opens the detail screen with the morph. Swiping the hero down, or pressing
+Android's back button, plays it in reverse and then calls `router.back()`.
 
-The hook from `/expo-router` goes back with `router.back()` once the reverse morph ends (pass
-`onClose` to do something else), and makes Android's back button play the reverse morph as well,
-while the detail is the focused screen.
+`contentStyle` fades in the rest of the screen as the card lands, and clears it as soon as a swipe
+starts, so only the image moves over the feed. Put anything fixed on top, such as a back button,
+under `contentStyle` too. Give the hero the card's aspect ratio, so the image scales evenly during
+the morph instead of being cropped differently.
 
-**Detail screen scrolls?** (It usually does.) Hand the hook your scroll view as well: wrap it in a
-`GestureDetector` with `scrollGesture`, make it an `Animated.ScrollView` with `onScroll={scrollHandler}`,
-and turn off bouncing. A downward drag on the hero then dismisses when the content is at the top and
-scrolls it otherwise, and an upward drag that starts on the hero scrolls as usual. Without this, the
-scroll view claims a slow downward drag before the hero does, and the swipe does nothing.
+### When the detail screen scrolls
+
+Wrap the scroll view in a `GestureDetector` with `scrollGesture`, turn off bouncing, and give the
+hook the scroll position. A downward drag on the hero then closes the screen only when the content
+is at the top, and scrolls it otherwise. Without this, the scroll view takes slow downward drags and
+the swipe does nothing.
+
+For a Reanimated `Animated.ScrollView`, pass `scrollHandler`:
 
 ```tsx
 const { gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle } =
   useSharedElementDismiss(`pin-${id}`)
 
-<View style={{ flex: 1 }}>
-  <Animated.View
-    pointerEvents="none"
-    style={[StyleSheet.absoluteFill, { backgroundColor: '#fff' }, backgroundStyle]}
-  />
-  <Animated.View style={[{ flex: 1 }, contentStyle]}>
-    <GestureDetector gesture={scrollGesture}>
-      <Animated.ScrollView onScroll={scrollHandler} scrollEventThrottle={16} bounces={false}>
-        <GestureDetector gesture={gesture}>
-          <SharedElement id={`pin-${id}`} style={{ width, height: HERO_H }}>
-            <Image source={{ uri }} style={{ width: '100%', height: '100%' }} />
-          </SharedElement>
-        </GestureDetector>
-        {/* ...rest of the detail... */}
-      </Animated.ScrollView>
+<GestureDetector gesture={scrollGesture}>
+  <Animated.ScrollView onScroll={scrollHandler} scrollEventThrottle={16} bounces={false}>
+    <GestureDetector gesture={gesture}>
+      <SharedElement id={`pin-${id}`} style={heroStyle}>{/* image */}</SharedElement>
     </GestureDetector>
-  </Animated.View>
-</View>
+    {/* The rest of the detail screen */}
+  </Animated.ScrollView>
+</GestureDetector>
 ```
 
-**A FlashList or FlatList instead?** Pass `onScroll` from the hook, not `scrollHandler`.
-`scrollHandler` is a Reanimated event handler, which works only as the `onScroll` prop of a
-Reanimated animated component; these lists call `onScroll` as a function (FlashList also needs it to
-recycle cells), so it throws "undefined is not a function" on every scroll. `onScroll` is a plain
-function that records the scroll position. Keep the `scrollGesture` detector around the list's scroll
-view:
+For FlashList, FlatList and other lists that call `onScroll` themselves, pass `onScroll` instead.
+`scrollHandler` works only as the `onScroll` prop of a Reanimated component; a list that calls it as
+a function throws "undefined is not a function".
 
 ```tsx
+import * as React from 'react'
+import { ScrollView, type ScrollViewProps } from 'react-native'
+import { FlashList } from '@shopify/flash-list'
+
 const { gesture, scrollGesture, onScroll } = useSharedElementDismiss(`pin-${id}`)
+
 // Keep it stable across renders, or the list remounts its scroll view.
 const renderScrollComponent = React.useMemo(
   () =>
@@ -194,64 +214,147 @@ const renderScrollComponent = React.useMemo(
 
 <FlashList
   data={related}
+  renderItem={renderItem}
   onScroll={onScroll}
   renderScrollComponent={renderScrollComponent}
-  ListHeaderComponent={/* the hero, in <GestureDetector gesture={gesture}> */}
+  ListHeaderComponent={
+    <GestureDetector gesture={gesture}>
+      <SharedElement id={`pin-${id}`} style={heroStyle}>{/* image */}</SharedElement>
+    </GestureDetector>
+  }
 />
 ```
 
-That's it. Put more `Link.Zoom` cards in a "more like this" grid on the detail screen and you get the
-**Pinterest rabbit hole** for free — tap deeper, swipe back through the chain.
+### Going deeper
 
-## Not using Expo Router / navigating imperatively?
+Put `Link.Zoom` cards on the detail screen, such as a "More like this" grid, to open further detail
+screens. Each one closes back into the card it was opened from.
 
-`Link.Zoom` is just sugar. The primitive is navigation-agnostic — pair two `<SharedElement id>`s with
-any `router.push` / `navigation.navigate` and call `begin` yourself:
+## Without Expo Router
+
+The core works with any navigator. Give the card and the hero the same `SharedElement` id, and call
+`begin` right before you navigate:
 
 ```tsx
-const { begin } = useSharedTransition()
+import { SharedElement, useSharedTransition } from 'react-native-shared-transitions'
 
-<Pressable
-  onPress={() => {
-    begin(`pin-${id}`)
-    router.push(`/pin/${id}`)
-  }}
->
-  <SharedElement id={`pin-${id}`} borderRadius={18} style={{ width, height }}>
-    <Image source={{ uri }} style={{ width: '100%', height: '100%' }} />
-  </SharedElement>
-</Pressable>
+function PinCard({ pin }) {
+  const navigation = useNavigation()
+  const { begin } = useSharedTransition()
+
+  return (
+    <Pressable
+      onPress={() => {
+        begin(`pin-${pin.id}`)
+        navigation.navigate('Pin', { id: pin.id })
+      }}
+    >
+      <SharedElement id={`pin-${pin.id}`} borderRadius={16} style={{ width: '100%', height: 240 }}>
+        <Image source={{ uri: pin.uri }} style={{ width: '100%', height: '100%' }} />
+      </SharedElement>
+    </Pressable>
+  )
+}
 ```
 
-On the detail screen, use `useSharedElementDismiss` from the main entry and pass `onClose` (your own
-back). For Android's back button, call the `handleBackPress` it returns from a `BackHandler`
-listener that is registered only while the screen is focused (with React Navigation,
-`useFocusEffect`). It plays the reverse morph and returns `true` when it takes the press.
+Present the detail screen as in step 1: a transparent modal with no animation, which in React
+Navigation's native stack is `presentation: 'transparentModal'` with `animation: 'none'`.
+
+On the detail screen, import `useSharedElementDismiss` from the main entry and pass `onClose`, which
+runs when the reverse morph ends. For Android's back button, register `handleBackPress` while the
+screen is focused:
+
+```tsx
+import { BackHandler } from 'react-native'
+import { useFocusEffect, useNavigation } from '@react-navigation/native'
+import { useSharedElementDismiss } from 'react-native-shared-transitions'
+
+const navigation = useNavigation()
+const { gesture, contentStyle, backgroundStyle, handleBackPress } = useSharedElementDismiss(
+  `pin-${id}`,
+  { onClose: () => navigation.goBack() }
+)
+
+useFocusEffect(
+  React.useCallback(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', handleBackPress)
+    return () => subscription.remove()
+  }, [handleBackPress])
+)
+```
 
 ## API
 
-| Export | Type | Purpose |
-|---|---|---|
-| `SharedTransitionProvider` | component | Mount once at the root. Hosts the morph overlay. |
-| `SharedElement` | component | Marks a source card or destination hero. Match by `id`. |
-| `useSharedTransition()` | hook | `{ begin(id, config?), dismiss(id, onClose?), isActive(id) }`. |
-| `useSharedElementDismiss(id, opts)` | hook | `{ gesture, scrollGesture, scrollHandler, onScroll, contentStyle, backgroundStyle, handleBackPress }` for interactive swipe-down dismiss; `backgroundStyle` goes on the screen's own background layer, `scrollGesture` on a scroll view around the hero, `scrollHandler` on that scroll view when it is a Reanimated `Animated.ScrollView` or `onScroll` when a list calls `onScroll` itself (FlashList, FlatList), `handleBackPress` in an Android back handler. |
-| `Link.Zoom` / `LinkZoom` | component | (`/expo-router` entry) An Expo Router `Link` that registers the source and navigates. |
-| `useSharedElementDismiss(id, opts?)` | hook | (`/expo-router` entry) The same, with `onClose` defaulting to `router.back()` and Android's back button wired up while the screen is focused. |
+### `<SharedTransitionProvider>`
 
-**`SharedElement` props:** `id` (required), `borderRadius`, `type` (`'containerTransform' | 'zoom'`),
-`duration`, `style`. The child should fill the box (`width`/`height` = `'100%'`) so it morphs cleanly.
+Mount it once, inside `GestureHandlerRootView` and around your navigator. It draws the morph in an
+overlay above the screens.
 
-**Graceful by default:** if no matching hero mounts, or the OS "reduce motion" setting is on, it's a
-normal navigation — never a broken frame.
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `dimColor` | `string` | none | A backdrop color that fades in behind the morph, such as `'rgba(0,0,0,0.4)'`. |
+| `debug` | `boolean` | `false` | Shows an on-screen log of transition events, for development. |
 
-## Known limitations (v0.1)
+### `<SharedElement>`
 
-Honest about where it's at — these land in upcoming releases:
+Marks a card or a hero. A card and a hero with the same `id` morph into each other. Its child should
+fill it (`width` and `height` of `'100%'`).
 
-- **`zoom` vs `containerTransform`** are the same in v0.1 (distinct quality tiers are coming).
-- **`@react-navigation`-core adapter** (non-Expo-Router) isn't shipped yet — use the imperative
-  primitive in the meantime.
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | required | The same on the card and the hero. |
+| `style` | `ViewStyle` | | The box that morphs. |
+| `borderRadius` | `number` | `0` | The corner radius the morph animates from and to. |
+| `duration` | `number` | `320` | The morph's length in milliseconds. Set it on the card. |
+| `type` | `'containerTransform' \| 'zoom'` | `'containerTransform'` | Set it on the card. Both look the same for now. |
+
+### `<Link.Zoom>`
+
+From `react-native-shared-transitions/expo-router`. A card that starts the morph and navigates to
+`href` when pressed. It takes `href`, `onPress` (called before navigating) and the `SharedElement`
+props above. `Link` is Expo Router's `Link` with `Zoom` added, so `<Link href>` works as usual.
+
+### `useSharedElementDismiss(id, options?)`
+
+Swipe-to-dismiss and the reverse morph for a detail screen. Import it from
+`react-native-shared-transitions/expo-router` with Expo Router: it calls `router.back()` when the
+reverse morph ends and handles Android's back button while the screen is focused. The main entry's
+version does neither, so pass `onClose` and register `handleBackPress` yourself.
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `onClose` | `() => void` | `router.back()` (Expo Router entry) | Runs when the reverse morph ends. |
+| `dismissDistance` | `number` | `220` | The drag distance, in pixels, that maps to a full close. |
+| `threshold` | `number` | `120` | The drag distance, in pixels, past which letting go closes. A fast flick closes too. |
+
+| Returns | Use |
+| --- | --- |
+| `gesture` | On a `GestureDetector` around the hero. |
+| `contentStyle` | On the screen's content: fades it in and out with the morph. |
+| `backgroundStyle` | On the screen's own background layer. |
+| `scrollGesture` | On a `GestureDetector` around the scroll view, when the screen scrolls. |
+| `scrollHandler` | The `onScroll` of a Reanimated `Animated.ScrollView`. |
+| `onScroll` | The `onScroll` of a FlashList, FlatList or other list that calls it as a function. |
+| `handleBackPress` | For a `BackHandler` listener: plays the reverse morph and returns `true` when it takes the press. |
+
+### `useSharedTransition()`
+
+| Returns | Description |
+| --- | --- |
+| `begin(id, config?)` | Starts the morph from the card with this `id`. Call it right before navigating. `config` takes `type` and `duration`. |
+| `dismiss(id, onClose?)` | Plays the reverse morph, then calls `onClose`. Useful for a custom close button. |
+| `isActive(id)` | Whether a transition with this `id` is open or opening. |
+
+## Limitations
+
+- `type="zoom"` looks the same as `containerTransform` for now.
+- There's no dedicated React Navigation adapter yet. Use the imperative API above.
+
+## Contributing
+
+Issues and pull requests are welcome. See
+[CONTRIBUTING.md](https://github.com/Hashtagsmile/react-native-shared-transitions/blob/main/CONTRIBUTING.md)
+for the development setup.
 
 ## License
 
