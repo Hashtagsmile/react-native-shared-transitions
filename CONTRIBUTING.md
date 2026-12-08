@@ -54,10 +54,12 @@ Conventional Commits are appreciated (`feat:`, `fix:`, `docs:`, `chore:`) but no
    `v<version>` tag and GitHub Release. If that version is already on npm, it does nothing. Run it
    by hand from the Actions tab only for a dry run or to retry a failed run.
 
-Publishing needs either an `NPM_TOKEN` repository secret (an npm granular access token with read and
-write access to this package) or, once the package exists on npm, a trusted publisher set up in the
-package's settings on npmjs.com (GitHub Actions, this repository, workflow `release.yml`); then the
-token can be removed. npm attaches provenance only when the repository is public.
+Publishing uses npm trusted publishing: the package's settings on npmjs.com trust GitHub Actions
+runs of `release.yml` in this repository, so no npm token is stored anywhere. npm attaches
+provenance only when the repository is public. If the workflow can't publish, publish from a
+maintainer's machine with `npm publish --workspace packages/react-native-shared-transitions` (after
+`npm login`). The workflow skips a version that is already on npm, so create the release yourself:
+`gh release create v<version> --target main --notes "See CHANGELOG.md for details."`.
 
 ## Code of conduct
 

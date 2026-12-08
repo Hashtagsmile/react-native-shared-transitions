@@ -5,13 +5,13 @@ name: Release
 # update CHANGELOG.md, merge to main — this workflow verifies, publishes to
 # npm, then tags v<version> and creates a GitHub Release.
 #
-# Auth: an NPM_TOKEN repository secret (an npm granular access token with
-# read and write access to this package) for the first release. npm only
-# lets you add a trusted publisher (OIDC, no token to expire) in the settings
-# of a package that already exists: once 0.1.0 is on npm, add one there
-# (Settings -> Trusted Publisher -> GitHub Actions, repository
-# Hashtagsmile/react-native-shared-transitions, workflow release.yml), and the
-# token can go.
+# Auth: npm trusted publishing (OIDC). GitHub proves this workflow's identity
+# to npm, so there is no token to store or expire. It is set up once in the
+# package's settings on npmjs.com (Trusted Publisher -> GitHub Actions,
+# repository Hashtagsmile/react-native-shared-transitions, workflow
+# release.yml). A token can't stand in: the npm account has two-factor auth,
+# and npm rejects token publishes from CI without a one-time password (EOTP),
+# which is why 0.1.0 was published by hand.
 #
 # Provenance is only possible from a public repository, so it is switched on
 # only while this repository is public.
@@ -110,7 +110,6 @@ jobs:
             exit 1
           fi
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: ${{ !github.event.repository.private }}
 
       - name: Create tag and GitHub Release
