@@ -1,6 +1,6 @@
 {
   "name": "react-native-shared-transitions",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Cross-platform shared-element / Pinterest-style container transitions for React Native & Expo Router. One provider, wrap a card, it morphs into the detail screen — identically on iOS and Android, no native module, no build flag.",
   "author": "Oliver Lindblad",
   "license": "MIT",

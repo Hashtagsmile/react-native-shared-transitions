@@ -172,6 +172,34 @@ const { gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle } =
 </View>
 ```
 
+**A FlashList or FlatList instead?** Pass `onScroll` from the hook, not `scrollHandler`.
+`scrollHandler` is a Reanimated event handler, which works only as the `onScroll` prop of a
+Reanimated animated component; these lists call `onScroll` as a function (FlashList also needs it to
+recycle cells), so it throws "undefined is not a function" on every scroll. `onScroll` is a plain
+function that records the scroll position. Keep the `scrollGesture` detector around the list's scroll
+view:
+
+```tsx
+const { gesture, scrollGesture, onScroll } = useSharedElementDismiss(`pin-${id}`)
+// Keep it stable across renders, or the list remounts its scroll view.
+const renderScrollComponent = React.useMemo(
+  () =>
+    React.forwardRef<ScrollView, ScrollViewProps>((props, ref) => (
+      <GestureDetector gesture={scrollGesture}>
+        <ScrollView {...props} ref={ref} bounces={false} />
+      </GestureDetector>
+    )),
+  [scrollGesture]
+)
+
+<FlashList
+  data={related}
+  onScroll={onScroll}
+  renderScrollComponent={renderScrollComponent}
+  ListHeaderComponent={/* the hero, in <GestureDetector gesture={gesture}> */}
+/>
+```
+
 That's it. Put more `Link.Zoom` cards in a "more like this" grid on the detail screen and you get the
 **Pinterest rabbit hole** for free — tap deeper, swipe back through the chain.
 
@@ -207,7 +235,7 @@ listener that is registered only while the screen is focused (with React Navigat
 | `SharedTransitionProvider` | component | Mount once at the root. Hosts the morph overlay. |
 | `SharedElement` | component | Marks a source card or destination hero. Match by `id`. |
 | `useSharedTransition()` | hook | `{ begin(id, config?), dismiss(id, onClose?), isActive(id) }`. |
-| `useSharedElementDismiss(id, opts)` | hook | `{ gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle, handleBackPress }` for interactive swipe-down dismiss; `backgroundStyle` goes on the screen's own background layer, `scrollGesture` and `scrollHandler` on a scroll view around the hero, `handleBackPress` in an Android back handler. |
+| `useSharedElementDismiss(id, opts)` | hook | `{ gesture, scrollGesture, scrollHandler, onScroll, contentStyle, backgroundStyle, handleBackPress }` for interactive swipe-down dismiss; `backgroundStyle` goes on the screen's own background layer, `scrollGesture` on a scroll view around the hero, `scrollHandler` on that scroll view when it is a Reanimated `Animated.ScrollView` or `onScroll` when a list calls `onScroll` itself (FlashList, FlatList), `handleBackPress` in an Android back handler. |
 | `Link.Zoom` / `LinkZoom` | component | (`/expo-router` entry) An Expo Router `Link` that registers the source and navigates. |
 | `useSharedElementDismiss(id, opts?)` | hook | (`/expo-router` entry) The same, with `onClose` defaulting to `router.back()` and Android's back button wired up while the screen is focused. |
 

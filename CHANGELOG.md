@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-08
+
+### Added
+- **`onScroll` from `useSharedElementDismiss`**, a plain function that records the scroll position,
+  for FlashList, FlatList and other lists that call their `onScroll` themselves. `scrollHandler` is a
+  Reanimated event handler: passed to such a list, it threw "undefined is not a function" on every
+  scroll event, and the hero never learned the content was scrolled, so a downward drag dismissed
+  even halfway down the list.
+
 ## [0.1.0] - 2026-12-08
 
 First release.
@@ -93,5 +102,6 @@ First release.
 - Distinct `zoom`/`containerTransform` quality tiers and a `@react-navigation`-core adapter are
   planned for upcoming releases.
 
-[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/releases/tag/v0.1.0
