@@ -9,11 +9,19 @@ const dir = 'packages/react-native-shared-transitions'
 const pkg = JSON.parse(readFileSync(`${dir}/package.json`, 'utf8'))
 
 // `npm pack` runs `prepare` (bob build) even with --ignore-scripts, and its
-// log comes first on stdout; the JSON starts at the line that is just "[".
+// log comes first on stdout; the JSON starts at the line that is just "[" or
+// "{". npm 10 prints an array of packs, npm 12 an object keyed by package
+// name (the Release workflow installs the latest npm).
 const stdout = execFileSync('npm', ['pack', '--dry-run', '--json', '--workspace', dir], {
   encoding: 'utf8',
 })
-const [pack] = JSON.parse(stdout.slice(stdout.search(/^\[$/m)))
+const start = stdout.search(/^[[{]$/m)
+if (start < 0) {
+  console.error(`No JSON in the output of npm pack:\n${stdout}`)
+  process.exit(1)
+}
+const packs = JSON.parse(stdout.slice(start))
+const pack = Array.isArray(packs) ? packs[0] : packs[pkg.name]
 const files = new Set(pack.files.map((file) => file.path))
 
 const exportTargets = Object.values(pkg.exports).flatMap((target) =>
