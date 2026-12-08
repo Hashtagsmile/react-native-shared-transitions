@@ -29,6 +29,14 @@ jest.mock('react-native-reanimated', () => {
       }
     },
     makeMutable: (v) => makeSV(v),
+    useAnimatedRef: () => React.useRef(null),
+    // No UI thread under Jest: measure() finds nothing, so the library falls
+    // back to measuring from JS; runOnUI runs the worklet synchronously.
+    measure: () => null,
+    runOnUI:
+      (fn) =>
+      (...args) =>
+        fn(...args),
     withTiming: (to) => to,
     withSpring: (to) => to,
     runOnJS:
