@@ -21,11 +21,8 @@ jest.mock('expo-router', () => ({
 }))
 
 // A started transition waits up to 800 ms for its destination; fake timers keep
-// that timeout from outliving the test. The engine's dev log is muted.
-beforeEach(() => {
-  jest.useFakeTimers()
-  jest.spyOn(console, 'log').mockImplementation(() => {})
-})
+// that timeout from outliving the test.
+beforeEach(() => jest.useFakeTimers())
 afterEach(() => {
   jest.clearAllTimers()
   jest.useRealTimers()

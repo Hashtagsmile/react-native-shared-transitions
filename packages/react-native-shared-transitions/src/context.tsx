@@ -13,7 +13,7 @@ import Animated, {
 import type { Rect, SharedElementHandle, SharedTransitionConfig } from './types'
 import { OverlayHost } from './internal/OverlayHost'
 import { DebugHud } from './internal/DebugHud'
-import { log as devWarn, fmtRect } from './internal/debug'
+import { logEvent, fmtRect } from './internal/debug'
 
 export type TransitionPhase = 'pending' | 'opening' | 'open' | 'dismissing'
 
@@ -49,6 +49,8 @@ export interface SharedTransitionController {
   isActive: (id: string) => boolean
   /** Phase of the latest transition for `id`, or null if there is none. */
   getPhase: (id: string) => TransitionPhase | null
+  /** Logs an engine event, only when the provider's `debug` prop is on. */
+  log: (message: string) => void
 }
 
 // The /expo-router entry is a separate bundle that includes its own copy of this
@@ -80,7 +82,7 @@ export function SharedTransitionProvider({
   dimColor,
 }: {
   children: React.ReactNode
-  /** Show an on-screen overlay of engine events (dev only). */
+  /** Log engine events to the console and show them on screen (development only). Off by default. */
   debug?: boolean
   /** Backdrop color that dims in behind the morph (e.g. `'rgba(0,0,0,0.6)'`). Off if unset. */
   dimColor?: string
@@ -90,6 +92,14 @@ export function SharedTransitionProvider({
   const elementsRef = React.useRef<Map<string, Set<SharedElementHandle>>>(new Map())
   const keyRef = React.useRef(0)
   const reduceMotionRef = React.useRef(false)
+  // Engine events go to the console and the HUD only with `debug` on, so an
+  // app using the library stays quiet. Read through a ref, so `log` stays
+  // stable and every callback below can use it.
+  const debugRef = React.useRef(debug)
+  debugRef.current = debug
+  const log = React.useCallback((message: string) => {
+    if (debugRef.current) logEvent(message)
+  }, [])
   // A marker at the overlay's top-left corner. Rects are measured relative to
   // it, so they're in the overlay's coordinates whatever `measure` takes as zero.
   const originRef = useAnimatedRef<Animated.View>()
@@ -127,7 +137,7 @@ export function SharedTransitionProvider({
       t.source.hidden.value = 0
       t.target && (t.target.hidden.value = 0)
       removeTransition(key)
-      devWarn(`↩ "${t.id}" reset — ended as PLAIN NAVIGATION`)
+      log(`↩ "${t.id}" reset — ended as PLAIN NAVIGATION`)
     },
     [removeTransition]
   )
@@ -185,7 +195,7 @@ export function SharedTransitionProvider({
     if (t.target) t.target.hidden.value = 0
     // Fade the clone + backdrop out (rather than snapping) so the dim eases away.
     t.cloneOpacity.value = withTiming(0, { duration: 140 })
-    devWarn(`✅ "${t.id}" MORPH COMPLETE — the transition WORKED.`)
+    log(`✅ "${t.id}" MORPH COMPLETE — the transition WORKED.`)
   }, [])
 
   // Start the morph once BOTH endpoints are measured. Called after each async measure.
@@ -193,7 +203,7 @@ export function SharedTransitionProvider({
     (t: Transition) => {
       if (t.phase !== 'pending' || !t.sourceRect || !t.targetRect) return
       t.phase = 'opening'
-      devWarn(
+      log(
         `▶ morph "${t.id}" ANIMATING: ${fmtRect(t.sourceRect)} → ${fmtRect(t.targetRect)} ` +
           `(no animation after this = overlay occluded)`
       )
@@ -219,12 +229,12 @@ export function SharedTransitionProvider({
   const beginFromHandle = React.useCallback(
     (source: SharedElementHandle, override?: SharedTransitionConfig) => {
       if (reduceMotionRef.current) {
-        devWarn(`⚠️ "${source.id}" reduce-motion ON → PLAIN NAVIGATION (no morph)`)
+        log(`⚠️ "${source.id}" reduce-motion ON → PLAIN NAVIGATION (no morph)`)
         return
       }
       // one transition per source at a time
       if (transitionsRef.current.some((t) => t.source === source)) {
-        devWarn(`⚠️ "${source.id}" already transitioning → skipped`)
+        log(`⚠️ "${source.id}" already transitioning → skipped`)
         return
       }
       const config = { ...source.getConfig(), ...override }
@@ -248,15 +258,15 @@ export function SharedTransitionProvider({
       }
       // The card stays visible until the morph starts (see maybeStart).
       sync([...transitionsRef.current, t])
-      devWarn(`… "${source.id}" pending created, measuring source…`)
+      log(`… "${source.id}" pending created, measuring source…`)
 
       source.measure(originRef).then((rect) => {
         if (!rect) {
-          devWarn(`⚠️ "${source.id}" source measure = NULL → will fall back`)
+          log(`⚠️ "${source.id}" source measure = NULL → will fall back`)
           return // will be reaped by the pending timeout
         }
         t.sourceRect = rect
-        devWarn(`✓ source "${source.id}" measured ${fmtRect(rect)}`)
+        log(`✓ source "${source.id}" measured ${fmtRect(rect)}`)
         sync([...transitionsRef.current])
         maybeStart(t)
       })
@@ -265,12 +275,12 @@ export function SharedTransitionProvider({
         const cur = transitionsRef.current.find((x) => x.key === t.key)
         if (cur && cur.phase === 'pending') {
           if (!cur.target) {
-            devWarn(
+            log(
               `⚠️ "${t.id}" NO destination mounted in ${PENDING_TIMEOUT_MS}ms → PLAIN NAVIGATION ` +
                 `(check id match + route animation:"none")`
             )
           } else {
-            devWarn(`⚠️ "${t.id}" timed out before both rects ready → PLAIN NAVIGATION`)
+            log(`⚠️ "${t.id}" timed out before both rects ready → PLAIN NAVIGATION`)
           }
           abort(t.key)
         }
@@ -281,13 +291,13 @@ export function SharedTransitionProvider({
 
   const begin = React.useCallback(
     (id: string, config?: SharedTransitionConfig) => {
-      devWarn(`begin("${id}") called`)
+      log(`begin("${id}") called`)
       const set = elementsRef.current.get(id)
       if (!set || set.size === 0) {
-        devWarn(`⚠️ begin("${id}") — NO source registered → PLAIN NAVIGATION`)
+        log(`⚠️ begin("${id}") — NO source registered → PLAIN NAVIGATION`)
         return
       }
-      devWarn(`✓ source "${id}" found (${set.size} registered)`)
+      log(`✓ source "${id}" found (${set.size} registered)`)
       // the source currently on screen is the most recently registered handle
       const source = Array.from(set)[set.size - 1]
       beginFromHandle(source, config)
@@ -301,22 +311,22 @@ export function SharedTransitionProvider({
         (x) => x.id === target.id && x.phase === 'pending' && x.source !== target
       )
       if (!t) {
-        devWarn(`⚠️ destination "${target.id}" mounted but NO pending transition to claim`)
+        log(`⚠️ destination "${target.id}" mounted but NO pending transition to claim`)
         return
       }
-      devWarn(`✓ destination "${target.id}" claimed, measuring…`)
+      log(`✓ destination "${target.id}" claimed, measuring…`)
       target.hidden.value = 1
       t.target = target
       target.measure(originRef).then((rect) => {
         if (!rect) {
-          devWarn(`⚠️ destination "${target.id}" measure = NULL → PLAIN NAVIGATION`)
+          log(`⚠️ destination "${target.id}" measure = NULL → PLAIN NAVIGATION`)
           abort(t.key)
           return
         }
         t.targetRect = rect
         t.targetNode = target.getNode()
         t.radiusTo = target.getBorderRadius()
-        devWarn(`✓ destination "${target.id}" measured ${fmtRect(rect)}`)
+        log(`✓ destination "${target.id}" measured ${fmtRect(rect)}`)
         sync([...transitionsRef.current])
         maybeStart(t)
       })
@@ -435,6 +445,7 @@ export function SharedTransitionProvider({
       dismiss,
       isActive,
       getPhase,
+      log,
     }),
     [
       register,
@@ -448,6 +459,7 @@ export function SharedTransitionProvider({
       dismiss,
       isActive,
       getPhase,
+      log,
     ]
   )
 
