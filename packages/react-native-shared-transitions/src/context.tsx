@@ -189,8 +189,13 @@ export function SharedTransitionProvider({
       sync([...transitionsRef.current])
       const progress = t.progress
       const key = t.key // capture primitives only — do NOT close over `t` in the worklet
+      const source = t.source
       // wait one frame so the OverlayHost renders the clone with both rects
       requestAnimationFrame(() => {
+        // Hide the real card only now, as the clone (drawn exactly over it) starts
+        // to move. Hiding it on tap left its slot empty until the clone rendered,
+        // 70–110 ms later behind the destination's mount: a visible blink.
+        if (transitionsRef.current.some((x) => x.key === key)) source.hidden.value = 1
         progress.value = withSpring(1, MORPH_SPRING, (finished) => {
           'worklet'
           if (finished) runOnJS(onOpened)(key)
@@ -230,7 +235,7 @@ export function SharedTransitionProvider({
         cloneOpacity: makeMutable(1),
         phase: 'pending',
       }
-      source.hidden.value = 1
+      // The card stays visible until the morph starts (see maybeStart).
       sync([...transitionsRef.current, t])
       devWarn(`… "${source.id}" pending created, measuring source…`)
 

@@ -45,7 +45,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `GestureDetector` with it) and `scrollHandler` (the `onScroll` of an `Animated.ScrollView`); the
   example's detail screen uses both. Checked on the iOS simulator with slow, stepped, short, sideways
   and upward drags, scrolled and not; not yet on Android.
+- **The tapped card no longer blinks out before the morph.** It was hidden on tap, while the clone
+  only appeared once both ends were measured, 70–110 ms later behind the detail screen's mount, so
+  its slot sat empty. It now stays until the clone, drawn exactly over it, starts to move. Checked
+  frame by frame in an iOS simulator recording.
 
 ### Known limitations
+- On iOS, with the detail route on `animation: 'none'`, one blended frame of the feed and the detail
+  can show as the detail is pushed or popped (8–25 ms in simulator recordings): react-native-screens
+  runs `none` as a zero-length fade.
 - Return-to-scrolled-source, distinct `zoom`/`containerTransform` quality tiers, and a
   `@react-navigation`-core adapter are planned for upcoming releases.
