@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { View, Text, ScrollView, Dimensions, StyleSheet, Pressable } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -13,6 +14,19 @@ const COL = (width - GAP * 3) / 2
 
 export default function Feed() {
   const insets = useSafeAreaInsets()
+  // Like Pinterest, closing a pin brings its card to the top of the feed, so the
+  // hero always flies to the same place. Each card's offset in the feed, and the
+  // furthest the feed can scroll, let `onDismissStart` scroll there at once.
+  const scrollRef = useRef<ScrollView>(null)
+  const cardTops = useRef<Record<string, number>>({})
+  const maxScroll = useRef({ content: 0, viewport: 0 })
+  const bringToTop = (pinId: string) => {
+    const top = cardTops.current[pinId]
+    if (top === undefined) return
+    const { content, viewport } = maxScroll.current
+    const y = Math.max(0, Math.min(top, content - viewport))
+    scrollRef.current?.scrollTo({ y, animated: false })
+  }
 
   return (
     <View style={styles.screen}>
@@ -28,6 +42,9 @@ export default function Feed() {
       </View>
 
       <ScrollView
+        ref={scrollRef}
+        onLayout={(e) => (maxScroll.current.viewport = e.nativeEvent.layout.height)}
+        onContentSizeChange={(_w, h) => (maxScroll.current.content = h)}
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 84 }]}
         showsVerticalScrollIndicator={false}
       >
@@ -37,12 +54,16 @@ export default function Feed() {
           renderItem={(pin) => {
             const height = Math.round(COL * pin.ratio)
             return (
-              <View style={styles.cell}>
+              <View
+                style={styles.cell}
+                onLayout={(e) => (cardTops.current[pin.id] = e.nativeEvent.layout.y)}
+              >
                 <Link.Zoom
                   href={`/pin/${pin.id}`}
                   id={`pin-${pin.id}`}
                   borderRadius={16}
                   duration={360}
+                  onDismissStart={() => bringToTop(pin.id)}
                   style={[styles.card, { height, backgroundColor: pin.color }]}
                 >
                   <PinCard uri={imageUri(pin.seed, COL, height)} />

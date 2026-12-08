@@ -48,6 +48,7 @@ function element(id: string, label: string, props: { enabled?: boolean; ready?: 
     hidden: { value: 0 } as SharedElementHandle['hidden'],
     isEnabled: () => state.enabled,
     isReady: () => state.ready,
+    onDismissStart: jest.fn(),
   }
   return { handle, state }
 }
@@ -227,6 +228,8 @@ describe('enabled', () => {
     const measuresBefore = (slide2.handle.measure as jest.Mock).mock.calls.length
     const onClose = jest.fn()
     act(() => c().dismiss('a', onClose))
+    // The card is measured a frame later, after its onDismissStart.
+    nextFrame()
     await flush()
     expect((slide2.handle.measure as jest.Mock).mock.calls.length).toBe(measuresBefore + 1)
     nextFrame()
@@ -241,6 +244,93 @@ describe('enabled', () => {
     expect(card.handle.hidden.value).toBe(0)
     expect(c().getPhase('a')).toBe('closed')
     expect(c().isActive('a')).toBe(true)
+    finishAnimations()
+    expect(c().isActive('a')).toBe(false)
+  })
+})
+
+describe('the flight home', () => {
+  // Opens a detail from `card` and lets the morph land.
+  async function openAndLand(screen: Screen, card: SharedElementHandle, hero: SharedElementHandle) {
+    await openDetail(screen, card, [hero])
+    nextFrame()
+    finishAnimations() // the morph lands
+    finishAnimations() // the clone fades out over the hero
+  }
+
+  it("calls the card's onDismissStart, then measures the card again", async () => {
+    const screen = renderProvider()
+    const card = element('a', 'card')
+    await openAndLand(screen, card.handle, element('a', 'hero').handle)
+    const measures = (card.handle.measure as jest.Mock).mock.calls.length
+    act(() => screen.c().dismiss('a'))
+    expect(card.handle.onDismissStart).toHaveBeenCalledTimes(1)
+    // A frame later, once the app has scrolled its list.
+    expect((card.handle.measure as jest.Mock).mock.calls.length).toBe(measures)
+    nextFrame()
+    await flush()
+    expect((card.handle.measure as jest.Mock).mock.calls.length).toBe(measures + 1)
+  })
+
+  it('measures the hero when a finger goes down, and lets the page follow a drag only after', async () => {
+    const screen = renderProvider()
+    const { c } = screen
+    const hero = element('a', 'hero')
+    await openAndLand(screen, element('a', 'card').handle, hero.handle)
+    const drag = c().getDrag('a')!
+    const measures = (hero.handle.measure as jest.Mock).mock.calls.length
+
+    // The finger goes down: the page holds still until the hero is measured.
+    drag.follow.value = 0
+    act(() => c().prepareDismiss('a'))
+    expect((hero.handle.measure as jest.Mock).mock.calls.length).toBe(measures + 1)
+    expect(drag.follow.value).toBe(0)
+    await flush()
+    expect(drag.follow.value).toBe(1)
+
+    // The swipe starts, the page moves with it: the hero isn't measured again.
+    act(() => c().beginDismiss('a'))
+    nextFrame()
+    await flush()
+    expect((hero.handle.measure as jest.Mock).mock.calls.length).toBe(measures + 1)
+    expect(c().getPhase('a')).toBe('dismissing')
+  })
+
+  it('finds the card again if it was replaced while the detail was open', async () => {
+    const screen = renderProvider()
+    const { c } = screen
+    const oldCard = element('a', 'card')
+    let unregisterOldCard = () => {}
+    act(() => {
+      unregisterOldCard = c().register(oldCard.handle)
+    })
+    act(() => c().begin('a'))
+    act(() => {
+      c().claimTarget(element('a', 'hero').handle)
+    })
+    await flush()
+    drawClone(screen)
+    nextFrame()
+    finishAnimations()
+    finishAnimations()
+    expect(c().getPhase('a')).toBe('open')
+
+    // A list recycles the card's cell while the detail is open: the
+    // transition stays, and a new card with the same id takes its place.
+    act(() => unregisterOldCard())
+    expect(c().isActive('a')).toBe(true)
+    const newCard = element('a', 'card again')
+    act(() => c().register(newCard.handle))
+
+    act(() => c().dismiss('a'))
+    expect(newCard.handle.onDismissStart).toHaveBeenCalled()
+    expect(newCard.handle.hidden.value).toBe(1)
+    nextFrame()
+    await flush()
+    nextFrame()
+    nextFrame()
+    finishAnimations() // the flight home lands on the new card
+    expect(newCard.handle.hidden.value).toBe(0)
     finishAnimations()
     expect(c().isActive('a')).toBe(false)
   })

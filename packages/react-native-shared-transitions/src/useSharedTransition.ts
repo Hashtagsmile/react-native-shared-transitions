@@ -1,5 +1,5 @@
 import * as React from 'react'
-import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
+import { useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 import { Gesture } from 'react-native-gesture-handler'
 import {
   useAnimatedStyle,
@@ -11,12 +11,30 @@ import {
   Extrapolation,
 } from 'react-native-reanimated'
 import { dismissActivation, DISMISS_ACTIVATION_SLOP } from './internal/dismissActivation'
+import {
+  dragAmount,
+  dragBackgroundAmount,
+  dragOffsetY,
+  dragScale,
+  pageTransform,
+} from './internal/dragDismiss'
 
+// A swipe let go short of the threshold: the hero settles back.
 const RELEASE_SPRING = {
   damping: 24,
   stiffness: 220,
   mass: 1,
   overshootClamping: true,
+} as const
+// A swipe let go past it: the hero flies home into its card, briskly, as
+// Pinterest's does (about 170 ms).
+const FLY_SPRING = {
+  damping: 30,
+  stiffness: 420,
+  mass: 1,
+  overshootClamping: true,
+  restDisplacementThreshold: 0.01,
+  restSpeedThreshold: 2,
 } as const
 import { useSharedTransitionController } from './context'
 import type { SharedTransitionAPI, SharedTransitionConfig } from './types'
@@ -43,28 +61,37 @@ export function useSharedTransition(): SharedTransitionAPI {
 export interface UseSharedElementDismissOptions {
   /** Called after the reverse morph finishes — do your `router.back()` here. */
   onClose?: () => void
-  /** Drag distance (px) that maps to a full close. Default 220. */
+  /**
+   * @deprecated No longer used: the hero now follows the finger, shrinking slowly, and flies home
+   * on release.
+   */
   dismissDistance?: number
-  /** Drag distance (px) past which release dismisses. Default 120. */
+  /** Downward drag (pt) past which letting go closes the screen. A flick down closes it too. Default 120. */
   threshold?: number
 }
 
 /**
  * Interactive swipe-down-to-dismiss for a detail screen. Attach `gesture` to a
  * `GestureDetector` around the hero, `contentStyle` to the surrounding content,
- * and `backgroundStyle` to the screen's own background layer. The route is
+ * and `backgroundStyle` to the screen's own background layer, each a view that
+ * fills the screen. Under a swipe, the content moves and shrinks with the hero,
+ * staying pinned to it as Pinterest's page does, and fades out. The route is
  * presented see-through (`presentation: 'transparentModal'`, transparent
  * `contentStyle`), so as the transition's progress fades the background and
  * content in and out, the previous screen shows through: the card grows out of
  * it, and it emerges as the hero shrinks back.
  *
  * When the hero is inside a scroll view, also wrap that scroll view in a
- * `GestureDetector` with `scrollGesture`, turn off its bouncing, and report its
- * scroll position with one of the two handlers below. A downward drag on the
- * hero then dismisses when the content is scrolled to the top, and scrolls it
- * otherwise; without them, the scroll view can take a slow downward drag
- * before the hero does, and with no scroll position the hero assumes the
- * content is always at the top.
+ * `GestureDetector` with `scrollGesture`, turn off its bouncing, pass it
+ * `scrollEnabled`, and report its scroll position with one of the two handlers
+ * below. A downward drag on the hero then dismisses when the content is
+ * scrolled to the top, and scrolls it otherwise; without them, the scroll view
+ * can take a slow downward drag before the hero does, and with no scroll
+ * position the hero assumes the content is always at the top. `scrollEnabled`
+ * is false while the hero is dragged, so the page holds still under it: the
+ * scroll view would otherwise scroll the page when the drag turns back up. Pass
+ * it to any other scroll view on the page the finger can move, such as a hero
+ * carousel, too.
  *
  * - `scrollHandler`, for a Reanimated `Animated.ScrollView`:
  *   `onScroll={scrollHandler}`. It is a Reanimated event handler, not a
@@ -85,20 +112,33 @@ export function useSharedElementDismiss(
   id: string,
   options: UseSharedElementDismissOptions = {}
 ) {
-  const { onClose, dismissDistance = 220, threshold = 120 } = options
+  const { onClose, threshold = 120 } = options
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions()
   const controller = useSharedTransitionController()
   const onCloseRef = React.useRef(onClose)
   onCloseRef.current = onClose
 
   const progress = controller?.getProgress(id) ?? null
+  const drag = controller?.getDrag(id) ?? null
 
-  const beginJS = React.useCallback(() => controller?.beginDismiss(id), [controller, id])
-  const cancelJS = React.useCallback(() => controller?.cancelDismiss(id), [controller, id])
+  // Whether the hero is under the finger: the page's scroll views hold still
+  // meanwhile (`scrollEnabled`).
+  const [dragging, setDragging] = React.useState(false)
+  const prepareJS = React.useCallback(() => controller?.prepareDismiss(id), [controller, id])
+  const beginJS = React.useCallback(() => {
+    setDragging(true)
+    controller?.beginDismiss(id)
+  }, [controller, id])
+  const cancelJS = React.useCallback(() => {
+    controller?.cancelDismiss(id)
+    setDragging(false)
+  }, [controller, id])
   // The previous screen emerges through the fading background as the clone
   // springs back onto its card; pop only at the end, when the destination is
   // invisible (see the provider's `dismiss`).
   const finishJS = React.useCallback(() => {
     controller?.completeDismiss(id)
+    setDragging(false)
     onCloseRef.current?.()
   }, [controller, id])
 
@@ -155,6 +195,13 @@ export function useSharedElementDismiss(
         const t = e.allTouches[0]
         if (t && e.numberOfTouches === 1) {
           touchStart.value = { x: t.absoluteX, y: t.absoluteY, decided: false }
+          // The hero is measured where it rests before the page may follow a
+          // drag (see the provider's prepareDismiss). Not while it is still
+          // settling back from a swipe let go short.
+          if (drag && drag.x.value === 0 && drag.y.value === 0 && drag.scale.value === 1) {
+            drag.follow.value = 0
+            runOnJS(prepareJS)()
+          }
         }
       })
       .onTouchesMove((e, manager) => {
@@ -177,50 +224,84 @@ export function useSharedElementDismiss(
         'worklet'
         if (!touchStart.value.decided) manager.fail()
       })
-    if (!progress) return { gesture: pan, scrollGesture: scroll }
+    if (!progress || !drag) return { gesture: pan, scrollGesture: scroll }
+    // The hero follows the finger in every direction, scaling about the point
+    // grabbed and shrinking only slowly (see internal/dragDismiss); the rest of
+    // the page rides along under it and fades into a dark scrim. The morph's
+    // progress stays at 1 until release.
     pan
-      .onStart(() => {
+      .onStart((e) => {
         'worklet'
+        drag.pivotX.value = e.x
+        drag.pivotY.value = e.y
+        drag.grabX.value = e.absoluteX
+        drag.grabY.value = e.absoluteY
         runOnJS(beginJS)()
       })
       .onUpdate((e) => {
         'worklet'
-        const p = 1 - e.translationY / dismissDistance
-        progress.value = p < 0 ? 0 : p > 1 ? 1 : p
+        drag.x.value = e.translationX
+        drag.y.value = dragOffsetY(e.translationY)
+        drag.scale.value = dragScale(e.translationY, screenHeight)
+        drag.amount.value = dragAmount(e.translationY)
       })
       .onEnd((e) => {
         'worklet'
         const shouldDismiss = e.translationY > threshold || e.velocityY > 800
         if (shouldDismiss) {
-          progress.value = withSpring(0, RELEASE_SPRING, (f) => {
+          // Home from wherever it was let go: the morph runs back to the card.
+          progress.value = withSpring(0, FLY_SPRING, (f) => {
             if (f) runOnJS(finishJS)()
           })
         } else {
-          progress.value = withSpring(1, RELEASE_SPRING, (f) => {
+          drag.x.value = withSpring(0, RELEASE_SPRING)
+          drag.scale.value = withSpring(1, RELEASE_SPRING)
+          drag.amount.value = withSpring(0, RELEASE_SPRING)
+          drag.y.value = withSpring(0, RELEASE_SPRING, (f) => {
             if (f) runOnJS(cancelJS)()
           })
         }
       })
     return { gesture: pan, scrollGesture: scroll }
-  }, [progress, beginJS, cancelJS, finishJS, dismissDistance, threshold, touchStart, scrollY])
+  }, [progress, drag, screenHeight, prepareJS, beginJS, cancelJS, finishJS, threshold, touchStart, scrollY])
 
-  // Opacity only — do NOT scale. Scaling the content also scales the hero, which
-  // corrupts its measured rect (the clone morphs to a 90% target, then the real
-  // hero appears at 100% → a visible "resize" pop at the end of the morph).
   // From 0: the screen is see-through, so any content left visible at the start
   // would float over the previous screen. It fades over the top 35% of the
-  // progress, well ahead of the background: a swipe clears the text almost at
-  // once and leaves only the image over the emerging screen, and on open the
-  // text fades in as the card lands rather than over the previous screen.
+  // progress, well ahead of the background: the flight home clears the text
+  // almost at once and leaves only the image over the emerging screen, and on
+  // open the text fades in as the card lands rather than over the previous
+  // screen.
+  // Under a swipe it moves and shrinks with the hero, pinned to it, and fades
+  // into the scrim between 20 and 100 pt (see dragAmount). It never moves
+  // otherwise: a moved page moves the hero's measured rect with it, and the
+  // morph would land on the wrong spot. So it follows a drag only once the hero
+  // has been measured where it rests (`follow`, see the provider's
+  // prepareDismiss), and the morphs at either end see it in place.
   const contentStyle = useAnimatedStyle(() => {
     if (!progress) return { opacity: 1 }
-    return { opacity: interpolate(progress.value, [0.65, 1], [0, 1], Extrapolation.CLAMP) }
+    const shown = interpolate(progress.value, [0.65, 1], [0, 1], Extrapolation.CLAMP)
+    if (!drag) return { opacity: shown }
+    return {
+      opacity: shown * (1 - drag.amount.value),
+      transform: pageTransform(
+        { x: drag.x.value, y: drag.y.value, scale: drag.scale.value },
+        drag.grabX.value,
+        drag.grabY.value,
+        screenWidth / 2,
+        screenHeight / 2,
+        drag.follow.value
+      ),
+    }
   })
 
   // The screen's own background layer: fades in with the morph and out on
-  // dismiss, so the see-through screen reveals the previous one smoothly.
+  // dismiss, so the see-through screen reveals the previous one smoothly. Under
+  // a swipe it stays put, and fades a little after the content (60–140 pt), so
+  // the text fades over it rather than over the feed.
   const backgroundStyle = useAnimatedStyle(() => ({
-    opacity: progress ? progress.value : 1,
+    opacity: progress
+      ? progress.value * (1 - (drag ? dragBackgroundAmount(drag.y.value) : 0))
+      : 1,
   }))
 
   return {
@@ -228,6 +309,7 @@ export function useSharedElementDismiss(
     scrollGesture,
     scrollHandler,
     onScroll,
+    scrollEnabled: !dragging,
     contentStyle,
     backgroundStyle,
     handleBackPress,

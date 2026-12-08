@@ -22,7 +22,41 @@ import { logEvent, fmtRect } from './internal/debug'
  */
 export type TransitionPhase = 'pending' | 'opening' | 'open' | 'dismissing' | 'closed'
 
-/** One live transition. Rects/nodes are plain values; only `progress`/`cloneOpacity` animate. */
+/**
+ * The hero under the finger during a swipe-to-dismiss (see internal/dragDismiss):
+ * its offset and scale, the point grabbed, and how far the drag has got (0–1).
+ */
+export interface DragValues {
+  x: SharedValue<number>
+  y: SharedValue<number>
+  scale: SharedValue<number>
+  pivotX: SharedValue<number>
+  pivotY: SharedValue<number>
+  /** The point grabbed, in window coordinates: the rest of the page scales about it too. */
+  grabX: SharedValue<number>
+  grabY: SharedValue<number>
+  amount: SharedValue<number>
+  /**
+   * Whether the rest of the page follows the drag (0–1). It is 0 from the
+   * finger going down until the hero has been measured where it rests (see
+   * prepareDismiss): a moved page would move the measurement with it.
+   */
+  follow: SharedValue<number>
+}
+
+const makeDrag = (): DragValues => ({
+  x: makeMutable(0),
+  y: makeMutable(0),
+  scale: makeMutable(1),
+  pivotX: makeMutable(0),
+  pivotY: makeMutable(0),
+  grabX: makeMutable(0),
+  grabY: makeMutable(0),
+  amount: makeMutable(0),
+  follow: makeMutable(1),
+})
+
+/** One live transition. Rects/nodes are plain values; `progress`, `cloneOpacity` and `drag` animate. */
 export interface Transition {
   key: number
   id: string
@@ -37,6 +71,7 @@ export interface Transition {
   radiusTo: number
   progress: SharedValue<number>
   cloneOpacity: SharedValue<number>
+  drag: DragValues
   phase: TransitionPhase
   /** The clone's own render of the card: just mounted, laid out, or drawn (see cloneLaidOut). */
   clone: 'new' | 'laidOut' | 'drawn'
@@ -51,6 +86,10 @@ export interface SharedTransitionController {
   begin: (id: string, config?: SharedTransitionConfig) => void
   claimTarget: (handle: SharedElementHandle) => void
   getProgress: (id: string) => SharedValue<number> | null
+  /** The drag values of the latest transition for `id`, for its swipe-to-dismiss. */
+  getDrag: (id: string) => DragValues | null
+  /** A finger went down on the hero: measure it where it rests, before a drag moves it. */
+  prepareDismiss: (id: string) => void
   beginDismiss: (id: string) => void
   cancelDismiss: (id: string) => void
   completeDismiss: (id: string) => void
@@ -91,6 +130,9 @@ const READY_TIMEOUT_MS = 250
 // the time the morph could start.
 const CLONE_DRAW_FRAMES = 3
 const CLONE_DRAW_TIMEOUT_MS = 100
+// The rest of the page eases onto a dragged hero over this long, when the
+// hero's measurement comes in after a quick flick has already moved it.
+const FOLLOW_MS = 90
 
 // Every swap between the clone and a real element happens on the UI thread, in
 // one frame, so there is never a frame with neither on screen: separate writes
@@ -219,13 +261,14 @@ export function SharedTransitionProvider({
         // the source card stuck hidden. Reveal it and drop the entry. This covers
         // the destination unmounting on back-navigation without an explicit dismiss.
         // Skip transitions that are mid-dismiss or closing: the reverse morph and
-        // the handoff after it finish them and reveal the card themselves.
-        const related = transitionsRef.current.filter(
-          (t) =>
-            (t.source === handle || t.target === handle) &&
-            t.phase !== 'dismissing' &&
-            t.phase !== 'closed'
-        )
+        // the handoff after it finish them and reveal the card themselves. And the
+        // card going while the detail is open (a list recycling its cell, or the
+        // app scrolling it away) isn't the end: the dismiss finds it again.
+        const related = transitionsRef.current.filter((t) => {
+          if (t.phase === 'dismissing' || t.phase === 'closed') return false
+          if (t.target === handle) return true
+          return t.source === handle && t.phase !== 'open'
+        })
         related.forEach((t) => {
           t.source.hidden.value = 0
           if (t.target) t.target.hidden.value = 0
@@ -368,6 +411,7 @@ export function SharedTransitionProvider({
         radiusTo: source.getBorderRadius(),
         progress: makeMutable(0),
         cloneOpacity: makeMutable(1),
+        drag: makeDrag(),
         phase: 'pending',
         clone: 'new',
         waits: {},
@@ -515,25 +559,91 @@ export function SharedTransitionProvider({
     return t ? t.progress : null
   }, [])
 
+  const getDrag = React.useCallback((id: string) => {
+    const t = [...transitionsRef.current].reverse().find((x) => x.id === id)
+    return t ? t.drag : null
+  }, [])
+
   // At the start of a dismiss, the clone must show the destination as it is
   // now, not as it was on open: the element enabled now (a carousel may have
   // moved on), with its current children, where it is now (a scrolled detail
   // has moved it). The card's own content may have changed too. Resolves once
-  // the rect is fresh.
+  // the rects are fresh. A swipe has measured the destination already, when
+  // the finger went down (`measureTarget` false): by now the page has moved.
   const refreshForDismiss = React.useCallback(
-    (t: Transition) => {
+    (t: Transition, { measureTarget = true } = {}) => {
+      // The card: the one the transition began from or, if that has gone (a
+      // list recycled its cell), the one showing this id now. It stays hidden
+      // until the clone lands on it.
+      if (!elementsRef.current.get(t.id)?.has(t.source)) {
+        const card = latestEnabled(t.id, t.target ? [t.target] : [])
+        if (card) {
+          card.hidden.value = 1
+          t.source = card
+        }
+      }
+      // The app may now bring the card into view (Pinterest scrolls its feed so
+      // the card sits at the top); it is measured a frame later.
+      const source = t.source
+      source.onDismissStart?.()
       const target = t.target
-      t.sourceNode = t.source.getNode()
+      t.sourceNode = source.getNode()
       if (target) {
         t.targetNode = target.getNode()
         t.radiusTo = target.getBorderRadius()
       }
       sync([...transitionsRef.current])
-      if (!target) return Promise.resolve()
-      return target.measure(originRef).then((rect) => {
-        if (!rect || t.target !== target || !transitionsRef.current.includes(t)) return
-        t.targetRect = rect
-        sync([...transitionsRef.current])
+      const card = new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          source.measure(originRef).then((rect) => {
+            if (rect && t.source === source && transitionsRef.current.includes(t)) {
+              t.sourceRect = rect
+              sync([...transitionsRef.current])
+            }
+            resolve()
+          })
+        })
+      })
+      const hero = target && measureTarget
+        ? target.measure(originRef).then((rect) => {
+            if (!rect || t.target !== target || !transitionsRef.current.includes(t)) return
+            t.targetRect = rect
+            sync([...transitionsRef.current])
+          })
+        : Promise.resolve()
+      return Promise.all([card, hero]).then(() => undefined)
+    },
+    [sync, originRef, latestEnabled]
+  )
+
+  // A finger is down on the hero, and may start a swipe. The rest of the page
+  // moves with a dragged hero, and a moved page would move the hero's
+  // measurement with it, so measure the hero now, where it rests, and let the
+  // page follow only once that's done (the drag's `follow`, which the swipe
+  // set to 0 as the finger went down). The measurement is normally in well
+  // before the finger has moved far enough to start a swipe; after a quick
+  // flick, the page eases onto the hero.
+  const prepareDismiss = React.useCallback(
+    (id: string) => {
+      const t = [...transitionsRef.current].reverse().find((x) => x.id === id)
+      if (!t) return
+      const follow = t.drag.follow
+      const release = () =>
+        runOnUI(() => {
+          'worklet'
+          follow.value = withTiming(1, { duration: FOLLOW_MS })
+        })()
+      const target = t.target
+      if (!target || (t.phase !== 'open' && t.phase !== 'opening')) {
+        release()
+        return
+      }
+      target.measure(originRef).then((rect) => {
+        if (rect && t.target === target && transitionsRef.current.includes(t)) {
+          t.targetRect = rect
+          sync([...transitionsRef.current])
+        }
+        release()
       })
     },
     [sync, originRef]
@@ -547,9 +657,10 @@ export function SharedTransitionProvider({
       if (!t) return
       t.phase = 'dismissing'
       takeOver(t.target?.hidden ?? null, t.cloneOpacity)
-      // The finger is already moving, so the clone shows at once and takes the
-      // fresh rect as soon as it is measured.
-      void refreshForDismiss(t)
+      // The finger is already moving, so the clone shows at once. The hero was
+      // measured as the finger went down (prepareDismiss); the card is
+      // measured now.
+      void refreshForDismiss(t, { measureTarget: false })
     },
     [refreshForDismiss]
   )
@@ -630,6 +741,8 @@ export function SharedTransitionProvider({
       begin,
       claimTarget,
       getProgress,
+      getDrag,
+      prepareDismiss,
       beginDismiss,
       cancelDismiss,
       completeDismiss,
@@ -645,6 +758,8 @@ export function SharedTransitionProvider({
       begin,
       claimTarget,
       getProgress,
+      getDrag,
+      prepareDismiss,
       beginDismiss,
       cancelDismiss,
       completeDismiss,

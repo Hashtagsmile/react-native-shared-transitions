@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native'
 import Animated, { useAnimatedStyle } from 'react-native-reanimated'
 import type { Transition } from '../context'
 import { crossfadeOpacities } from './crossfade'
+import { draggedRadius, draggedRect, scrimOpacity } from './dragDismiss'
 
 /**
  * Renders one absolutely-positioned "clone" per live transition, morphing it from
@@ -48,6 +49,7 @@ function Clone({
     radiusTo,
     progress,
     cloneOpacity,
+    drag,
   } = transition
 
   // Until a target is claimed, morph endpoints are both the source rect (no movement).
@@ -56,17 +58,34 @@ function Clone({
   const rFrom = radiusFrom
   const rTo = targetRect ? radiusTo : radiusFrom
 
+  // The morph runs between the card (`from`, at progress 0) and the hero where
+  // the finger has it (at progress 1): the hero itself until a swipe moves it.
+  // So during a swipe the clone follows the finger, and on release it flies
+  // home from wherever it was let go.
   const containerStyle = useAnimatedStyle(() => {
     const p = progress.value
+    const end = draggedRect(to, {
+      x: drag.x.value,
+      y: drag.y.value,
+      scale: drag.scale.value,
+      pivotX: drag.pivotX.value,
+      pivotY: drag.pivotY.value,
+    })
+    const endRadius = draggedRadius(rTo, rFrom, drag.scale.value)
     return {
       opacity: cloneOpacity.value,
-      left: from.x + (to.x - from.x) * p,
-      top: from.y + (to.y - from.y) * p,
-      width: from.width + (to.width - from.width) * p,
-      height: from.height + (to.height - from.height) * p,
-      borderRadius: rFrom + (rTo - rFrom) * p,
+      left: from.x + (end.x - from.x) * p,
+      top: from.y + (end.y - from.y) * p,
+      width: from.width + (end.width - from.width) * p,
+      height: from.height + (end.height - from.height) * p,
+      borderRadius: rFrom + (endRadius - rFrom) * p,
     }
   })
+
+  // Dark behind the hero while a swipe holds it, lifting as it flies home.
+  const scrimStyle = useAnimatedStyle(() => ({
+    opacity: scrimOpacity(drag.amount.value, progress.value),
+  }))
 
   // The target fades in over the source, then the source fades out under it
   // (see crossfadeOpacities). Opacity only: scaling the content would distort it.
@@ -87,6 +106,7 @@ function Clone({
 
   return (
     <>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]} />
       {dimColor ? (
         <Animated.View
           pointerEvents="none"
@@ -113,6 +133,7 @@ function Clone({
 }
 
 const styles = StyleSheet.create({
+  scrim: { backgroundColor: '#000' },
   clone: {
     position: 'absolute',
     overflow: 'hidden',
