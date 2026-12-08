@@ -35,6 +35,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Node 22 and 24 instead of 18, 20 and 22. CI runs `npm run check:package`, which fails if an entry
   point is missing from the tarball or a test or config file is in it.
 
+### Fixed
+- **Swipe-to-dismiss works with a slow drag when the hero is inside a scroll view.** The scroll
+  view's own pan started at about 10 pt, before the hero's (12 pt), and with nowhere to scroll it
+  swallowed the drag: a deliberate swipe did nothing, only a quick flick dismissed. The hero's pan
+  now decides itself whether a touch is a swipe-to-dismiss (downward, with the content at the top)
+  and runs alongside the scroll view, which keeps upward and sideways drags, and downward ones while
+  scrolled down. `useSharedElementDismiss` also returns `scrollGesture` (wrap the scroll view in a
+  `GestureDetector` with it) and `scrollHandler` (the `onScroll` of an `Animated.ScrollView`); the
+  example's detail screen uses both. Checked on the iOS simulator with slow, stepped, short, sideways
+  and upward drags, scrolled and not; not yet on Android.
+
 ### Known limitations
 - Return-to-scrolled-source, distinct `zoom`/`containerTransform` quality tiers, and a
   `@react-navigation`-core adapter are planned for upcoming releases.

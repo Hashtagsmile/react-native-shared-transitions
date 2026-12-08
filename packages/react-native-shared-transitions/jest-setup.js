@@ -28,6 +28,8 @@ jest.mock('react-native-reanimated', () => {
         return {}
       }
     },
+    // A handler object Animated.ScrollView would take as onScroll; never called here.
+    useAnimatedScrollHandler: () => ({}),
     makeMutable: (v) => makeSV(v),
     useAnimatedRef: () => React.useRef(null),
     // No UI thread under Jest: measure() finds nothing, so the library falls

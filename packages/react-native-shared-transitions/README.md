@@ -113,6 +113,31 @@ export default function PinDetail() {
 }
 ```
 
+**Detail screen scrolls?** (It usually does.) Hand the hook your scroll view as well: wrap it in a
+`GestureDetector` with `scrollGesture`, make it an `Animated.ScrollView` with `onScroll={scrollHandler}`,
+and turn off bouncing. A downward drag on the hero then dismisses when the content is at the top and
+scrolls it otherwise, and an upward drag that starts on the hero scrolls as usual. Without this, the
+scroll view claims a slow downward drag before the hero does, and the swipe does nothing.
+
+```tsx
+const { gesture, scrollGesture, scrollHandler, contentStyle } = useSharedElementDismiss(`pin-${id}`, {
+  onClose: () => router.back(),
+})
+
+<Animated.View style={[{ flex: 1 }, contentStyle]}>
+  <GestureDetector gesture={scrollGesture}>
+    <Animated.ScrollView onScroll={scrollHandler} scrollEventThrottle={16} bounces={false}>
+      <GestureDetector gesture={gesture}>
+        <SharedElement id={`pin-${id}`} style={{ width, height: HERO_H }}>
+          <Image source={{ uri }} style={{ width: '100%', height: '100%' }} />
+        </SharedElement>
+      </GestureDetector>
+      {/* ...rest of the detail... */}
+    </Animated.ScrollView>
+  </GestureDetector>
+</Animated.View>
+```
+
 That's it. Put more `Link.Zoom` cards in a "more like this" grid on the detail screen and you get the
 **Pinterest rabbit hole** for free — tap deeper, swipe back through the chain.
 
@@ -143,7 +168,7 @@ const { begin } = useSharedTransition()
 | `SharedTransitionProvider` | component | Mount once at the root. Hosts the morph overlay. |
 | `SharedElement` | component | Marks a source card or destination hero. Match by `id`. |
 | `useSharedTransition()` | hook | `{ begin(id, config?), dismiss(id, onClose?), isActive(id) }`. |
-| `useSharedElementDismiss(id, opts)` | hook | `{ gesture, contentStyle }` for interactive swipe-down dismiss. |
+| `useSharedElementDismiss(id, opts)` | hook | `{ gesture, scrollGesture, scrollHandler, contentStyle }` for interactive swipe-down dismiss; `scrollGesture` and `scrollHandler` go on a scroll view around the hero. |
 | `Link.Zoom` / `LinkZoom` | component | (`/expo-router` entry) An Expo Router `Link` that registers the source and navigates. |
 
 **`SharedElement` props:** `id` (required), `borderRadius`, `type` (`'containerTransform' | 'zoom'`),

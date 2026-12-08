@@ -1,4 +1,4 @@
-import { View, Text, Image, Pressable, Dimensions, StyleSheet, ScrollView } from 'react-native'
+import { View, Text, Image, Pressable, Dimensions, StyleSheet } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -25,7 +25,7 @@ export default function PinDetail() {
   const pin = getPin(id)
   const sharedId = `pin-${id}`
 
-  const { gesture, contentStyle } = useSharedElementDismiss(sharedId, {
+  const { gesture, scrollGesture, scrollHandler, contentStyle } = useSharedElementDismiss(sharedId, {
     onClose: () => router.back(),
   })
   const { dismiss } = useSharedTransition()
@@ -41,56 +41,62 @@ export default function PinDetail() {
   return (
     <View style={styles.screen}>
       <Animated.View style={[styles.fill, contentStyle]}>
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          bounces={false}
-          contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
-        >
-          {/* Hero — the shared element + swipe-to-dismiss */}
-          <GestureDetector gesture={gesture}>
-            <View style={[styles.heroWrap, { height: heroH }]}>
-              <SharedElement id={sharedId} borderRadius={0} style={[styles.heroShared, { height: heroH }]}>
-                <Image
-                  source={{ uri: imageUri(pin.seed, width, heroH) }}
-                  style={styles.fill}
-                  resizeMode="cover"
-                />
-              </SharedElement>
-            </View>
-          </GestureDetector>
-
-          <View style={styles.body}>
-            {/* Action bar */}
-            <View style={styles.actions}>
-              <View style={styles.actionsLeft}>
-                <Ionicons name="heart-outline" size={26} color="#111" />
-                <Ionicons name="chatbubble-outline" size={24} color="#111" />
-                <Ionicons name="share-social-outline" size={24} color="#111" />
+        {/* scrollGesture + scrollHandler: a downward drag on the hero dismisses
+            at the top and scrolls otherwise, instead of racing the scroll view. */}
+        <GestureDetector gesture={scrollGesture}>
+          <Animated.ScrollView
+            onScroll={scrollHandler}
+            scrollEventThrottle={16}
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+            contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+          >
+            {/* Hero — the shared element + swipe-to-dismiss */}
+            <GestureDetector gesture={gesture}>
+              <View style={[styles.heroWrap, { height: heroH }]}>
+                <SharedElement id={sharedId} borderRadius={0} style={[styles.heroShared, { height: heroH }]}>
+                  <Image
+                    source={{ uri: imageUri(pin.seed, width, heroH) }}
+                    style={styles.fill}
+                    resizeMode="cover"
+                  />
+                </SharedElement>
               </View>
-              <Pressable style={styles.saveBtn}>
-                <Text style={styles.saveTxt}>Save</Text>
-              </Pressable>
-            </View>
+            </GestureDetector>
 
-            <Text style={styles.title}>{pin.title}</Text>
-            <Text style={styles.desc}>{pin.description}</Text>
-
-            {/* Author */}
-            <View style={styles.authorRow}>
-              <Image source={{ uri: avatarUri(pin.avatar) }} style={styles.avatar} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.authorName}>{pin.author}</Text>
-                <Text style={styles.authorSub}>{formatSaves(pin.saves)} saves</Text>
+            <View style={styles.body}>
+              {/* Action bar */}
+              <View style={styles.actions}>
+                <View style={styles.actionsLeft}>
+                  <Ionicons name="heart-outline" size={26} color="#111" />
+                  <Ionicons name="chatbubble-outline" size={24} color="#111" />
+                  <Ionicons name="share-social-outline" size={24} color="#111" />
+                </View>
+                <Pressable style={styles.saveBtn}>
+                  <Text style={styles.saveTxt}>Save</Text>
+                </Pressable>
               </View>
-              <Pressable style={styles.follow}>
-                <Text style={styles.followTxt}>Follow</Text>
-              </Pressable>
-            </View>
 
-            <Text style={styles.section}>More like this</Text>
-            <StaggeredRelated related={related} />
-          </View>
-        </ScrollView>
+              <Text style={styles.title}>{pin.title}</Text>
+              <Text style={styles.desc}>{pin.description}</Text>
+
+              {/* Author */}
+              <View style={styles.authorRow}>
+                <Image source={{ uri: avatarUri(pin.avatar) }} style={styles.avatar} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.authorName}>{pin.author}</Text>
+                  <Text style={styles.authorSub}>{formatSaves(pin.saves)} saves</Text>
+                </View>
+                <Pressable style={styles.follow}>
+                  <Text style={styles.followTxt}>Follow</Text>
+                </Pressable>
+              </View>
+
+              <Text style={styles.section}>More like this</Text>
+              <StaggeredRelated related={related} />
+            </View>
+          </Animated.ScrollView>
+        </GestureDetector>
       </Animated.View>
 
       {/* Fixed top chrome — stays put while content fades on dismiss */}
