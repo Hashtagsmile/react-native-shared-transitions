@@ -60,6 +60,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   only appeared once both ends were measured, 70–110 ms later behind the detail screen's mount, so
   its slot sat empty. It now stays until the clone, drawn exactly over it, starts to move. Checked
   frame by frame in an iOS simulator recording.
+- **Android's back button plays the reverse morph.** It used to close the detail at once. The
+  `/expo-router` entry has its own `useSharedElementDismiss`, which takes the back press (or back
+  gesture) while the detail is the focused screen, plays the reverse morph and then goes back with
+  `router.back()`, now the default `onClose`. A screen pushed on top of the detail goes back as usual.
+  Without Expo Router, the main entry's hook returns `handleBackPress` to call from your own
+  `BackHandler` listener. A second press while the detail is closing is ignored rather than popping
+  it halfway through.
+- **Closing a detail you've scrolled down no longer pops the hero back to the top first.** The
+  reverse morph started from where the hero was when the detail opened. It now measures the hero
+  again as the close starts, so the image shrinks from where it is, or comes in from the top edge
+  when it's scrolled out of view. Checked on the Android emulator and the iOS simulator.
 - **On Android the morph no longer jumps by the status bar's height.** With edge-to-edge,
   `measure` put every point about 24 dp too high, while the overlay draws from the top of the
   screen: the image started above its card, landed above the hero and then dropped into place, and
@@ -75,9 +86,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and a chain from a detail's "More like this" grid and back; not yet on Android.
 
 ### Known limitations
-- Going back from a detail scrolled so far that the hero is off-screen, the clone starts where the
-  hero was before scrolling and flies from there to the card.
-- On Android, the hardware back button (or back gesture) closes the detail at once, without the
-  reverse morph.
-- Return-to-scrolled-source, distinct `zoom`/`containerTransform` quality tiers, and a
-  `@react-navigation`-core adapter are planned for upcoming releases.
+- Distinct `zoom`/`containerTransform` quality tiers and a `@react-navigation`-core adapter are
+  planned for upcoming releases.

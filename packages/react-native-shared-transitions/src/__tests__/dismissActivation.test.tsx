@@ -47,4 +47,23 @@ describe('useSharedElementDismiss', () => {
     expect(result!.scrollHandler).toBeDefined()
     expect(result!.contentStyle).toEqual({ opacity: 1 })
   })
+
+  it('leaves a back press alone when no morph is open', () => {
+    const onClose = jest.fn()
+    let withClose: ReturnType<typeof useSharedElementDismiss> | null = null
+    let withoutClose: ReturnType<typeof useSharedElementDismiss> | null = null
+    function Probe() {
+      withClose = useSharedElementDismiss('pin-1', { onClose })
+      withoutClose = useSharedElementDismiss('pin-2')
+      return null
+    }
+    render(
+      <SharedTransitionProvider>
+        <Probe />
+      </SharedTransitionProvider>
+    )
+    expect(withClose!.handleBackPress()).toBe(false)
+    expect(withoutClose!.handleBackPress()).toBe(false)
+    expect(onClose).not.toHaveBeenCalled()
+  })
 })

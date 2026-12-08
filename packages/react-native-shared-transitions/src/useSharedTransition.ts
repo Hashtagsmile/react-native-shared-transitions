@@ -63,6 +63,11 @@ export interface UseSharedElementDismissOptions {
  * hero then dismisses when the content is scrolled to the top, and scrolls it
  * otherwise; without them, the scroll view can take a slow downward drag
  * before the hero does.
+ *
+ * On Android, call `handleBackPress` from a `BackHandler` listener that is
+ * registered only while this screen is focused, so the back button plays the
+ * reverse morph too. The hook from `react-native-shared-transitions/expo-router`
+ * does that for you.
  */
 export function useSharedElementDismiss(
   id: string,
@@ -83,6 +88,20 @@ export function useSharedElementDismiss(
   const finishJS = React.useCallback(() => {
     controller?.completeDismiss(id)
     onCloseRef.current?.()
+  }, [controller, id])
+
+  // For a hardware back press: play the reverse morph, then `onClose`. Returns
+  // whether it took the press. It needs `onClose` to go back at the end, and
+  // leaves the press alone when no morph is open (a plain navigation). While a
+  // dismiss is already running (a swipe, or a second press), it swallows the
+  // press, which would otherwise pop the screen halfway through.
+  const handleBackPress = React.useCallback(() => {
+    if (!controller || !onCloseRef.current) return false
+    const phase = controller.getPhase(id)
+    if (phase === 'dismissing') return true
+    if (phase !== 'open' && phase !== 'opening') return false
+    controller.dismiss(id, () => onCloseRef.current?.())
+    return true
   }, [controller, id])
 
   // Where the current touch went down, and whether the pan has already taken it
@@ -184,5 +203,5 @@ export function useSharedElementDismiss(
     opacity: progress ? progress.value : 1,
   }))
 
-  return { gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle }
+  return { gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle, handleBackPress }
 }

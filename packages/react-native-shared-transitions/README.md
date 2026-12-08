@@ -107,14 +107,12 @@ swipe-to-dismiss:
 import { StyleSheet, View } from 'react-native'
 import Animated from 'react-native-reanimated'
 import { GestureDetector } from 'react-native-gesture-handler'
-import { SharedElement, useSharedElementDismiss } from 'react-native-shared-transitions'
+import { SharedElement } from 'react-native-shared-transitions'
+import { useSharedElementDismiss } from 'react-native-shared-transitions/expo-router'
 
 export default function PinDetail() {
-  const router = useRouter()
   const id = usePinId()
-  const { gesture, contentStyle, backgroundStyle } = useSharedElementDismiss(`pin-${id}`, {
-    onClose: () => router.back(),
-  })
+  const { gesture, contentStyle, backgroundStyle } = useSharedElementDismiss(`pin-${id}`)
 
   return (
     <View style={{ flex: 1 }}>
@@ -140,6 +138,10 @@ export default function PinDetail() {
 starts, so only the image floats over the emerging feed. Put anything fixed on top (a back button)
 under `contentStyle` too.
 
+The hook from `/expo-router` goes back with `router.back()` once the reverse morph ends (pass
+`onClose` to do something else), and makes Android's back button play the reverse morph as well,
+while the detail is the focused screen.
+
 **Detail screen scrolls?** (It usually does.) Hand the hook your scroll view as well: wrap it in a
 `GestureDetector` with `scrollGesture`, make it an `Animated.ScrollView` with `onScroll={scrollHandler}`,
 and turn off bouncing. A downward drag on the hero then dismisses when the content is at the top and
@@ -148,7 +150,7 @@ scroll view claims a slow downward drag before the hero does, and the swipe does
 
 ```tsx
 const { gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle } =
-  useSharedElementDismiss(`pin-${id}`, { onClose: () => router.back() })
+  useSharedElementDismiss(`pin-${id}`)
 
 <View style={{ flex: 1 }}>
   <Animated.View
@@ -193,6 +195,11 @@ const { begin } = useSharedTransition()
 </Pressable>
 ```
 
+On the detail screen, use `useSharedElementDismiss` from the main entry and pass `onClose` (your own
+back). For Android's back button, call the `handleBackPress` it returns from a `BackHandler`
+listener that is registered only while the screen is focused (with React Navigation,
+`useFocusEffect`). It plays the reverse morph and returns `true` when it takes the press.
+
 ## API
 
 | Export | Type | Purpose |
@@ -200,8 +207,9 @@ const { begin } = useSharedTransition()
 | `SharedTransitionProvider` | component | Mount once at the root. Hosts the morph overlay. |
 | `SharedElement` | component | Marks a source card or destination hero. Match by `id`. |
 | `useSharedTransition()` | hook | `{ begin(id, config?), dismiss(id, onClose?), isActive(id) }`. |
-| `useSharedElementDismiss(id, opts)` | hook | `{ gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle }` for interactive swipe-down dismiss; `backgroundStyle` goes on the screen's own background layer, `scrollGesture` and `scrollHandler` on a scroll view around the hero. |
+| `useSharedElementDismiss(id, opts)` | hook | `{ gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle, handleBackPress }` for interactive swipe-down dismiss; `backgroundStyle` goes on the screen's own background layer, `scrollGesture` and `scrollHandler` on a scroll view around the hero, `handleBackPress` in an Android back handler. |
 | `Link.Zoom` / `LinkZoom` | component | (`/expo-router` entry) An Expo Router `Link` that registers the source and navigates. |
+| `useSharedElementDismiss(id, opts?)` | hook | (`/expo-router` entry) The same, with `onClose` defaulting to `router.back()` and Android's back button wired up while the screen is focused. |
 
 **`SharedElement` props:** `id` (required), `borderRadius`, `type` (`'containerTransform' | 'zoom'`),
 `duration`, `style`. The child should fill the box (`width`/`height` = `'100%'`) so it morphs cleanly.
@@ -213,10 +221,6 @@ normal navigation — never a broken frame.
 
 Honest about where it's at — these land in upcoming releases:
 
-- **Return-to-scrolled-source:** if you scroll a "more like this" grid far down and then dismiss, the
-  hero morphs back toward the card's original position, which may be off-screen.
-- **Android back button:** the hardware back button (or back gesture) closes the detail at once,
-  without the reverse morph. The on-screen back button and swipe-to-dismiss play it.
 - **`zoom` vs `containerTransform`** are the same in v0.1 (distinct quality tiers are coming).
 - **`@react-navigation`-core adapter** (non-Expo-Router) isn't shipped yet — use the imperative
   primitive in the meantime.

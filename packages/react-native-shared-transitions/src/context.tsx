@@ -47,6 +47,8 @@ export interface SharedTransitionController {
   completeDismiss: (id: string) => void
   dismiss: (id: string, onClose?: () => void) => void
   isActive: (id: string) => boolean
+  /** Phase of the latest transition for `id`, or null if there is none. */
+  getPhase: (id: string) => TransitionPhase | null
 }
 
 // The /expo-router entry is a separate bundle that includes its own copy of this
@@ -170,6 +172,11 @@ export function SharedTransitionProvider({
     (id: string) => transitionsRef.current.some((t) => t.id === id),
     []
   )
+
+  const getPhase = React.useCallback((id: string) => {
+    const t = [...transitionsRef.current].reverse().find((x) => x.id === id)
+    return t ? t.phase : null
+  }, [])
 
   const onOpened = React.useCallback((key: number) => {
     const t = transitionsRef.current.find((x) => x.key === key)
@@ -363,7 +370,10 @@ export function SharedTransitionProvider({
         onClose?.()
         return
       }
-      beginDismiss(id)
+      // Claimed at once, so a second back press while the hero is re-measured
+      // is swallowed (see useSharedElementDismiss) instead of starting another.
+      const wasOpen = t.phase === 'open'
+      t.phase = 'dismissing'
       // The destination is presented see-through over the previous screen and its
       // background fades out with `progress` (useSharedElementDismiss's
       // backgroundStyle), so the previous screen emerges as the hero shrinks. Pop
@@ -373,13 +383,43 @@ export function SharedTransitionProvider({
         completeDismiss(id)
         onClose?.()
       }
-      const progress = t.progress
-      progress.value = withSpring(0, MORPH_SPRING, (finished) => {
-        'worklet'
-        if (finished) runOnJS(finish)()
+      const run = () => {
+        if (!transitionsRef.current.includes(t)) return
+        if (t.target) t.target.hidden.value = 1
+        t.cloneOpacity.value = 1
+        t.progress.value = withSpring(0, MORPH_SPRING, (finished) => {
+          'worklet'
+          if (finished) runOnJS(finish)()
+        })
+      }
+      const target = t.target
+      if (!wasOpen || !target) {
+        run()
+        return
+      }
+      // The hero may have moved since it was measured: a detail read further
+      // down and then closed has scrolled it up, partly or wholly off-screen.
+      // Start the clone from where the hero is now, or it pops back to the top.
+      target.measure(originRef).then((rect) => {
+        const old = t.targetRect
+        const moved =
+          rect &&
+          (!old ||
+            Math.abs(rect.x - old.x) > 0.5 ||
+            Math.abs(rect.y - old.y) > 0.5 ||
+            Math.abs(rect.width - old.width) > 0.5 ||
+            Math.abs(rect.height - old.height) > 0.5)
+        if (!moved) {
+          run()
+          return
+        }
+        t.targetRect = rect
+        sync([...transitionsRef.current])
+        // Two frames: the clone re-renders at the new rect before it shows.
+        requestAnimationFrame(() => requestAnimationFrame(run))
       })
     },
-    [beginDismiss, completeDismiss]
+    [completeDismiss, sync, originRef]
   )
 
   const controller = React.useMemo<SharedTransitionController>(
@@ -394,6 +434,7 @@ export function SharedTransitionProvider({
       completeDismiss,
       dismiss,
       isActive,
+      getPhase,
     }),
     [
       register,
@@ -406,6 +447,7 @@ export function SharedTransitionProvider({
       completeDismiss,
       dismiss,
       isActive,
+      getPhase,
     ]
   )
 

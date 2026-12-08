@@ -4,12 +4,8 @@ import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated from 'react-native-reanimated'
 import { GestureDetector } from 'react-native-gesture-handler'
-import {
-  SharedElement,
-  useSharedElementDismiss,
-  useSharedTransition,
-} from 'react-native-shared-transitions'
-import { Link } from 'react-native-shared-transitions/expo-router'
+import { SharedElement, useSharedTransition } from 'react-native-shared-transitions'
+import { Link, useSharedElementDismiss } from 'react-native-shared-transitions/expo-router'
 import { getPin, relatedTo, imageUri, avatarUri, formatSaves } from '../../data/pins'
 
 const GAP = 8
@@ -25,10 +21,10 @@ export default function PinDetail() {
   const pin = getPin(id)
   const sharedId = `pin-${id}`
 
+  // From /expo-router: closes with router.back(), and Android's back button
+  // plays the reverse morph too.
   const { gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle } =
-    useSharedElementDismiss(sharedId, {
-      onClose: () => router.back(),
-    })
+    useSharedElementDismiss(sharedId)
   const { dismiss } = useSharedTransition()
   const related = relatedTo(id)
   const close = () => dismiss(sharedId, () => router.back())
