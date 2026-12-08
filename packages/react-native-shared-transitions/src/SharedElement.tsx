@@ -32,6 +32,12 @@ export interface SharedElementProps {
    * While false, the morph waits for it, for at most 250 ms. Default true.
    */
   ready?: boolean
+  /**
+   * On a card: called as a swipe or the back button starts closing its detail screen, before the
+   * card is measured for the flight home. Scroll your list here (without animating) to bring the
+   * card into view, or to put it at the top as Pinterest does; the hero then flies to it there.
+   */
+  onDismissStart?: () => void
 }
 
 /**
@@ -49,6 +55,7 @@ export function SharedElement({
   duration,
   enabled = true,
   ready = true,
+  onDismissStart,
 }: SharedElementProps) {
   const controller = useSharedTransitionController()
   const aref = useAnimatedRef<Animated.View>()
@@ -65,6 +72,8 @@ export function SharedElement({
   enabledRef.current = enabled
   const readyRef = React.useRef(ready)
   readyRef.current = ready
+  const onDismissStartRef = React.useRef(onDismissStart)
+  onDismissStartRef.current = onDismissStart
 
   const handle = React.useRef<SharedElementHandle>({
     id,
@@ -75,6 +84,7 @@ export function SharedElement({
     hidden,
     isEnabled: () => enabledRef.current,
     isReady: () => readyRef.current,
+    onDismissStart: () => onDismissStartRef.current?.(),
   }).current
 
   // Register / unregister with the provider.

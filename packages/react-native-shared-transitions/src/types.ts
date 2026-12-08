@@ -45,6 +45,8 @@ export interface SharedElementHandle {
   isEnabled?: () => boolean
   /** Whether a destination's content is ready for the morph (its `ready` prop). Absent means yes. */
   isReady?: () => boolean
+  /** On a card: called as a dismiss back to it starts (its `onDismissStart` prop). */
+  onDismissStart?: () => void
 }
 
 /** Imperative controller returned by {@link useSharedTransition}. */

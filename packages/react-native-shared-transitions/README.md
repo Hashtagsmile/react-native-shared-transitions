@@ -27,9 +27,11 @@ of its own, and plugs into **Expo Router** and **React Navigation**.
 
 - **The same on iOS and Android.** A Reanimated overlay animates position, size and corner radius
   above the navigator, so both platforms render the same frames.
-- **Swipe down to dismiss.** The reverse morph follows your finger. Inside a `ScrollView`,
-  `FlashList` or `FlatList`, the swipe closes the screen at the top and scrolls the content
-  otherwise.
+- **Drag to close, like Pinterest.** The photo follows your finger in any direction, shrinking
+  slowly, with the rest of the page riding along under it and fading into a dark backdrop; let go
+  and it flies home into its card, or drag it back up to stay.
+  Inside a `ScrollView`, `FlashList` or `FlatList`, a downward drag closes the screen at the top and
+  scrolls the content otherwise.
 - **Android back button** plays the reverse morph too.
 - **Chains.** Cards on a detail screen open further details, and each one closes back into the card
   it came from.
@@ -178,26 +180,35 @@ export default function PinDetail() {
 Tapping the card now opens the detail screen with the morph. Swiping the hero down, or pressing
 Android's back button, plays it in reverse and then calls `router.back()`.
 
-`contentStyle` fades in the rest of the screen as the card lands, and clears it as soon as a swipe
-starts, so only the image moves over the feed. Put anything fixed on top, such as a back button,
-under `contentStyle` too. Give the hero the card's aspect ratio, so the image scales evenly during
-the morph instead of being cropped differently.
+`contentStyle` fades in the rest of the screen as the card lands. Under a swipe it moves and shrinks
+with the image, pinned under it, and fades out over the first 100 pt, so only the image is left over
+the feed; drag back up and it fades in again. Put anything fixed on top, such as a back button,
+under `contentStyle` too. Apply `contentStyle` and `backgroundStyle` to views that fill the screen.
+Give the hero the card's aspect ratio, so the image scales evenly during the morph instead of being
+cropped differently.
 
 ### When the detail screen scrolls
 
-Wrap the scroll view in a `GestureDetector` with `scrollGesture`, turn off bouncing, and give the
-hook the scroll position. A downward drag on the hero then closes the screen only when the content
-is at the top, and scrolls it otherwise. Without this, the scroll view takes slow downward drags and
-the swipe does nothing.
+Wrap the scroll view in a `GestureDetector` with `scrollGesture`, turn off bouncing, pass it
+`scrollEnabled`, and give the hook the scroll position. A downward drag on the hero then closes the
+screen only when the content is at the top, and scrolls it otherwise. Without this, the scroll view
+takes slow downward drags and the swipe does nothing. `scrollEnabled` is `false` while the image is
+under the finger, so the page holds still: without it, a drag that turns back up scrolls the page
+under the image. Pass it to a hero carousel's scroll view too.
 
 For a Reanimated `Animated.ScrollView`, pass `scrollHandler`:
 
 ```tsx
-const { gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle } =
+const { gesture, scrollGesture, scrollHandler, scrollEnabled, contentStyle, backgroundStyle } =
   useSharedElementDismiss(`pin-${id}`)
 
 <GestureDetector gesture={scrollGesture}>
-  <Animated.ScrollView onScroll={scrollHandler} scrollEventThrottle={16} bounces={false}>
+  <Animated.ScrollView
+    onScroll={scrollHandler}
+    scrollEventThrottle={16}
+    bounces={false}
+    scrollEnabled={scrollEnabled}
+  >
     <GestureDetector gesture={gesture}>
       <SharedElement id={`pin-${id}`} style={heroStyle}>{/* image */}</SharedElement>
     </GestureDetector>
@@ -215,7 +226,7 @@ import * as React from 'react'
 import { ScrollView, type ScrollViewProps } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
 
-const { gesture, scrollGesture, onScroll } = useSharedElementDismiss(`pin-${id}`)
+const { gesture, scrollGesture, onScroll, scrollEnabled } = useSharedElementDismiss(`pin-${id}`)
 
 // Keep it stable across renders, or the list remounts its scroll view.
 const renderScrollComponent = React.useMemo(
@@ -232,6 +243,7 @@ const renderScrollComponent = React.useMemo(
   data={related}
   renderItem={renderItem}
   onScroll={onScroll}
+  scrollEnabled={scrollEnabled}
   renderScrollComponent={renderScrollComponent}
   ListHeaderComponent={
     <GestureDetector gesture={gesture}>
@@ -304,6 +316,28 @@ Leave it out when the image is already cached, as it is when the card showed the
 
 Put `Link.Zoom` cards on the detail screen, such as a "More like this" grid, to open further detail
 screens. Each one closes back into the card it was opened from.
+
+### Landing where the card is now
+
+Closing flies the photo home to its card. To bring the card into view first, or to put it at the
+top of the feed as Pinterest does, scroll your list in the card's `onDismissStart`, without
+animating. It runs as a swipe or the back button starts closing the detail, and the card is measured
+a frame later, so the photo flies to where the card is then:
+
+```tsx
+<Link.Zoom
+  href={`/pin/${pin.id}`}
+  id={`pin-${pin.id}`}
+  onDismissStart={() => listRef.current?.scrollToIndex({ index, viewPosition: 0, animated: false })}
+  style={cardStyle}
+>
+  <Image source={{ uri: pin.uri }} style={{ width: '100%', height: '100%' }} />
+</Link.Zoom>
+```
+
+The detail screen still covers the feed at that moment, so the jump doesn't show. A list that
+recycles its cells, such as FlashList, may replace the card while the detail is open; closing finds
+the card showing that id at the time.
 
 ### For a clean morph
 
@@ -437,11 +471,13 @@ fill it (`width` and `height` of `'100%'`).
 | `type` | `'containerTransform' \| 'zoom'` | `'containerTransform'` | Set it on the card. Both look the same for now. |
 | `enabled` | `boolean` | `true` | Whether it takes part in transitions. Of several elements with the same `id`, such as a carousel's slides, only an enabled one is the card or the hero. |
 | `ready` | `boolean` | `true` | On a hero: whether its content is ready, such as its image having loaded. While `false`, the morph waits, for at most 250 ms. |
+| `onDismissStart` | `() => void` | | On a card: runs as its detail screen starts closing, before the card is measured for the flight home. Scroll your list here, without animating. |
 
 ### `<Link.Zoom>` and `<LinkZoom>`
 
 A card that starts the morph and then navigates when pressed. Both take `onPress` (called before
-navigating) and the `SharedElement` props above, plus where to go:
+navigating) and these `SharedElement` props: `id`, `style`, `borderRadius`, `duration`, `type` and
+`onDismissStart`. Plus where to go:
 
 | Entry | Component | Where to go |
 | --- | --- | --- |
@@ -458,15 +494,15 @@ entry's version does neither, so pass `onClose` and register `handleBackPress` y
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `onClose` | `() => void` | `router.back()` or `navigation.goBack()` (navigator entries) | Runs when the reverse morph ends. |
-| `dismissDistance` | `number` | `220` | The drag distance, in pixels, that maps to a full close. |
-| `threshold` | `number` | `120` | The drag distance, in pixels, past which letting go closes. A fast flick closes too. |
+| `threshold` | `number` | `120` | The downward drag, in points, past which letting go closes the screen. A flick down closes it too. |
 
 | Returns | Use |
 | --- | --- |
 | `gesture` | On a `GestureDetector` around the hero. |
-| `contentStyle` | On the screen's content: fades it in and out with the morph. |
-| `backgroundStyle` | On the screen's own background layer. |
+| `contentStyle` | On the screen's content, a view that fills the screen: fades it in and out with the morph, and moves it with the image under a swipe. |
+| `backgroundStyle` | On the screen's own background layer, a view that fills the screen. |
 | `scrollGesture` | On a `GestureDetector` around the scroll view, when the screen scrolls. |
+| `scrollEnabled` | The `scrollEnabled` of the screen's scroll views: `false` while the image is under the finger. |
 | `scrollHandler` | The `onScroll` of a Reanimated `Animated.ScrollView`. |
 | `onScroll` | The `onScroll` of a FlashList, FlatList or other list that calls it as a function. |
 | `handleBackPress` | For a `BackHandler` listener: plays the reverse morph and returns `true` when it takes the press. |

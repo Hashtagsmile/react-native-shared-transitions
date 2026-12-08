@@ -6,6 +6,39 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
+### Changed
+- **Swipe-to-dismiss works like Pinterest's.** Measured against a 60 fps recording of Pinterest:
+  - The photo follows the finger in any direction, scaling about the point grabbed. It shrinks only
+    slowly (about 0.36 of its size per screen height dragged, to at most half) and rounds its corners
+    to the card's. Before, the clone moved along the path from the hero to the card as the finger
+    went down, and was card-sized after about 220 pt.
+  - The rest of the page rides along under the photo, moving and shrinking with it, and fades into
+    a dark scrim over the first 100 pt (from 20 pt); its background goes a little later, so the text
+    never fades over the feed. Drag back up and the page fades in again. Before, the whole screen
+    faded out within 60 pt and stayed where it was.
+  - Let go past the threshold, or flick down, and the photo flies home into its card in about
+    170 ms, from wherever it was let go, as the scrim lifts. Short of it, or dragged back up, it
+    settles back.
+
+### Added
+- **`scrollEnabled` from `useSharedElementDismiss`**: pass it to the detail's scroll views. It is
+  `false` while the photo is under the finger, so a drag that turns back up no longer scrolls the
+  page under the photo, or leaves it scrolled when the photo settles back.
+- **`onDismissStart` on `SharedElement`, `Link.Zoom` and `LinkZoom`**: runs on the card as a swipe or
+  the back button starts closing its detail. Scroll the list there, without animating, to bring the
+  card into view, or to put it at the top as Pinterest does. The card is measured a frame later, and
+  the photo flies to where the card is then.
+
+### Fixed
+- **A card that goes while its detail is open** (a list recycling its cell, or scrolling it away)
+  no longer ends the transition and the morph with it. Closing finds the card showing that id at the
+  time, and flies to it.
+
+### Deprecated
+- `useSharedElementDismiss`'s `dismissDistance` option is no longer used.
+
 ## [0.3.1] - 2026-12-08
 
 ### Fixed
@@ -164,7 +197,8 @@ First release.
 - Distinct `zoom`/`containerTransform` quality tiers and a `@react-navigation`-core adapter are
   planned for upcoming releases.
 
-[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.1.1...v0.2.0

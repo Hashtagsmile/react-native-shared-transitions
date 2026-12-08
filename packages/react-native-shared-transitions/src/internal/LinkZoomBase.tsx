@@ -18,6 +18,8 @@ export type LinkZoomBaseProps = {
   style?: StyleProp<ViewStyle>
   /** Called on press, after the morph starts and before navigating. */
   onPress?: () => void
+  /** Called as its detail screen starts closing; see `SharedElement`'s `onDismissStart`. */
+  onDismissStart?: () => void
   children: React.ReactNode
 }
 
@@ -35,6 +37,7 @@ export function LinkZoomBase({
   duration,
   style,
   onPress,
+  onDismissStart,
   children,
 }: LinkZoomBaseProps & { navigate: () => void }) {
   const { begin } = useSharedTransition()
@@ -53,6 +56,7 @@ export function LinkZoomBase({
         type={type}
         duration={duration}
         style={style}
+        onDismissStart={onDismissStart}
       >
         {children}
       </SharedElement>

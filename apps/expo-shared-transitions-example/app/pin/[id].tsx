@@ -24,7 +24,7 @@ export default function PinDetail() {
 
   // From /expo-router: closes with router.back(), and Android's back button
   // plays the reverse morph too.
-  const { gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle } =
+  const { gesture, scrollGesture, scrollHandler, scrollEnabled, contentStyle, backgroundStyle } =
     useSharedElementDismiss(sharedId)
   const { dismiss } = useSharedTransition()
   const related = relatedTo(id)
@@ -54,11 +54,13 @@ export default function PinDetail() {
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.bg, backgroundStyle]} />
       <Animated.View style={[styles.fill, contentStyle]}>
         {/* scrollGesture + scrollHandler: a downward drag on the hero dismisses
-            at the top and scrolls otherwise, instead of racing the scroll view. */}
+            at the top and scrolls otherwise, instead of racing the scroll view.
+            scrollEnabled holds the page still while the hero is dragged. */}
         <GestureDetector gesture={scrollGesture}>
           <Animated.ScrollView
             onScroll={scrollHandler}
             scrollEventThrottle={16}
+            scrollEnabled={scrollEnabled}
             showsVerticalScrollIndicator={false}
             bounces={false}
             contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
@@ -69,6 +71,7 @@ export default function PinDetail() {
                 <ScrollView
                   horizontal
                   pagingEnabled
+                  scrollEnabled={scrollEnabled}
                   showsHorizontalScrollIndicator={false}
                   onMomentumScrollEnd={(e) =>
                     setActive(Math.round(e.nativeEvent.contentOffset.x / width))
