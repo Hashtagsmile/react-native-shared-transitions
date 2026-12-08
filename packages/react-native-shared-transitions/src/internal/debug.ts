@@ -12,8 +12,9 @@ export function pushDebug(message: string) {
   listeners.forEach((l) => l())
 }
 
-/** Dev logger: prints to the Metro console AND the on-screen HUD. */
-export function log(message: string) {
+/** Development only: prints to the console and the on-screen HUD. The provider calls it, through
+ * the controller's `log`, only when its `debug` prop is on. */
+export function logEvent(message: string) {
   const g = globalThis as { __DEV__?: boolean }
   if (g.__DEV__ === undefined || g.__DEV__) {
     pushDebug(message)

@@ -337,7 +337,7 @@ overlay above the screens.
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
 | `dimColor` | `string` | none | A backdrop color that fades in behind the morph, such as `'rgba(0,0,0,0.4)'`. |
-| `debug` | `boolean` | `false` | Shows an on-screen log of transition events, for development. |
+| `debug` | `boolean` | `false` | Logs transition events to the console and shows them on screen, in development. Off, the library logs nothing. |
 
 ### `<SharedElement>`
 

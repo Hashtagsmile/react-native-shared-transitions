@@ -7,7 +7,6 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSharedTransitionController } from './context'
 import { measureAsync } from './internal/measure'
-import { log } from './internal/debug'
 import type { SharedElementHandle, SharedTransitionType } from './types'
 
 export interface SharedElementProps {
@@ -68,11 +67,11 @@ export function SharedElement({
   // destination: hide immediately (avoid double-vision) and claim it as target.
   React.useLayoutEffect(() => {
     if (!controller) {
-      log(`⚠️ <SharedElement id="${id}"> has NO provider above it`)
+      warnNoProvider(id)
       return
     }
     const pending = controller.hasPending(id)
-    log(`SharedElement "${id}" mounted (pending=${pending})`)
+    controller.log(`SharedElement "${id}" mounted (pending=${pending})`)
     if (pending) {
       hidden.value = 1
       void controller.claimTarget(handle)
@@ -88,5 +87,17 @@ export function SharedElement({
     <Animated.View ref={aref} collapsable={false} style={[style, animatedStyle]}>
       {children}
     </Animated.View>
+  )
+}
+
+// Without a provider no element can morph. Warned once, in development: a
+// screen full of elements would otherwise repeat it for every one.
+let warnedNoProvider = false
+function warnNoProvider(id: string) {
+  if (!__DEV__ || warnedNoProvider) return
+  warnedNoProvider = true
+  // eslint-disable-next-line no-console
+  console.warn(
+    `react-native-shared-transitions: <SharedElement id="${id}"> has no <SharedTransitionProvider> above it, so it renders without a transition.`
   )
 }

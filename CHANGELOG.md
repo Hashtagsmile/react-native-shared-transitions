@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **The library is quiet unless `debug` is on.** In development it used to print an `[RNST]` line to
+  the console for every shared element that mounted and every step of every transition, in every
+  app using it. Those events now log only with `<SharedTransitionProvider debug>`. A
+  `SharedElement` with no provider above it is the one exception: it warns once.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added
