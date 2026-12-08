@@ -313,6 +313,10 @@ aspect ratio, so the image scales evenly instead of being cropped differently. T
 from the card's content to the hero's, so a difference blends rather than pops, but matching content
 makes the morph invisible.
 
+The clone draws its own copy of the card's content, so turn off any fade-in on images inside shared
+elements (such as expo-image's `transition`): the copy can fade in again while the morph starts, and
+show as a faint ghost.
+
 ## With React Navigation
 
 The `react-native-shared-transitions/react-navigation` entry works the same way. Mount the provider

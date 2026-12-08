@@ -13,15 +13,18 @@ import { crossfadeOpacities } from './crossfade'
 export function OverlayHost({
   transitions,
   dimColor,
+  onCloneLayout,
 }: {
   transitions: Transition[]
   dimColor?: string
+  /** A clone laid out: its content is about to be drawn (see the provider's cloneLaidOut). */
+  onCloneLayout: (key: number) => void
 }) {
   if (transitions.length === 0) return null
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {transitions.map((t) => (
-        <Clone key={t.key} transition={t} dimColor={dimColor} />
+        <Clone key={t.key} transition={t} dimColor={dimColor} onLayout={onCloneLayout} />
       ))}
     </View>
   )
@@ -30,9 +33,11 @@ export function OverlayHost({
 function Clone({
   transition,
   dimColor,
+  onLayout,
 }: {
   transition: Transition
   dimColor?: string
+  onLayout: (key: number) => void
 }) {
   const {
     sourceRect,
@@ -88,7 +93,12 @@ function Clone({
           style={[StyleSheet.absoluteFill, { backgroundColor: dimColor }, backdropStyle]}
         />
       ) : null}
-      <Animated.View pointerEvents="none" style={[styles.clone, containerStyle]}>
+      <Animated.View
+        testID="shared-transition-clone"
+        pointerEvents="none"
+        style={[styles.clone, containerStyle]}
+        onLayout={() => onLayout(transition.key)}
+      >
         <Animated.View style={[StyleSheet.absoluteFill, sourceLayerStyle]}>
           {sourceNode}
         </Animated.View>

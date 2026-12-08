@@ -8,6 +8,7 @@ import Animated, {
   withSpring,
   withTiming,
   runOnJS,
+  runOnUI,
   type SharedValue,
 } from 'react-native-reanimated'
 import type { Rect, SharedElementHandle, SharedTransitionConfig } from './types'
@@ -37,8 +38,10 @@ export interface Transition {
   progress: SharedValue<number>
   cloneOpacity: SharedValue<number>
   phase: TransitionPhase
-  /** Waiting for a destination that isn't `ready`: not yet, under way, or given up on. */
-  readyWait: 'idle' | 'waiting' | 'over'
+  /** The clone's own render of the card: just mounted, laid out, or drawn (see cloneLaidOut). */
+  clone: 'new' | 'laidOut' | 'drawn'
+  /** What the morph is held back for before it starts: the wait under way, or given up on. */
+  waits: { ready?: 'waiting' | 'over'; clone?: 'waiting' | 'over' }
 }
 
 /** Internal controller shared through context. */
@@ -80,6 +83,48 @@ const PENDING_TIMEOUT_MS = 800
 const HANDOFF_MS = 140
 // The longest a morph waits for a destination that isn't `ready`.
 const READY_TIMEOUT_MS = 250
+// The clone draws a fresh copy of the card's content, and an image in it takes
+// a few frames to decode and paint. The card stays visible until then: the
+// morph waits CLONE_DRAW_FRAMES after the clone's first layout, but no longer
+// than CLONE_DRAW_TIMEOUT_MS. The clone usually mounts as soon as the card is
+// measured, well before the destination is, so the wait is normally over by
+// the time the morph could start.
+const CLONE_DRAW_FRAMES = 3
+const CLONE_DRAW_TIMEOUT_MS = 100
+
+// Every swap between the clone and a real element happens on the UI thread, in
+// one frame, so there is never a frame with neither on screen: separate writes
+// from JS can land a frame or more apart.
+
+/**
+ * From the clone to an element, at the end of a morph: the element shows under
+ * the clone, which still covers it, and the clone fades out over it, so any
+ * difference between the two blends instead of popping. `then` runs (on JS)
+ * when the fade ends.
+ */
+function handOff(
+  elementHidden: SharedValue<number> | null,
+  cloneOpacity: SharedValue<number>,
+  then?: () => void
+) {
+  runOnUI(() => {
+    'worklet'
+    if (elementHidden) elementHidden.value = 0
+    cloneOpacity.value = withTiming(0, { duration: HANDOFF_MS }, () => {
+      'worklet'
+      if (then) runOnJS(then)()
+    })
+  })()
+}
+
+/** From an element to the clone, at the start of a dismiss: the clone shows over it, and it hides. */
+function takeOver(elementHidden: SharedValue<number> | null, cloneOpacity: SharedValue<number>) {
+  runOnUI(() => {
+    'worklet'
+    cloneOpacity.value = 1
+    if (elementHidden) elementHidden.value = 1
+  })()
+}
 
 const isEnabled = (h: SharedElementHandle) => h.isEnabled?.() ?? true
 const isReady = (h: SharedElementHandle) => h.isReady?.() ?? true
@@ -211,10 +256,8 @@ export function SharedTransitionProvider({
     const t = transitionsRef.current.find((x) => x.key === key)
     if (!t) return
     t.phase = 'open'
-    if (t.target) t.target.hidden.value = 0
-    // The real hero shows under the clone, which then fades out over it (and the
-    // backdrop with it) rather than snapping away.
-    t.cloneOpacity.value = withTiming(0, { duration: HANDOFF_MS })
+    // The backdrop fades out with the clone.
+    handOff(t.target?.hidden ?? null, t.cloneOpacity)
     log(`✅ "${t.id}" MORPH COMPLETE — the transition WORKED.`)
   }, [])
 
@@ -222,19 +265,26 @@ export function SharedTransitionProvider({
   const maybeStart = React.useCallback(
     (t: Transition) => {
       if (t.phase !== 'pending' || !t.sourceRect || !t.targetRect || !t.target) return
-      // A destination marked not `ready` (its image still loading, say) holds the
-      // morph back, but never for longer than READY_TIMEOUT_MS.
-      if (!isReady(t.target) && t.readyWait !== 'over') {
-        if (t.readyWait === 'idle') {
-          t.readyWait = 'waiting'
-          log(`… "${t.id}" waiting for the destination to be ready`)
+      // Whether the morph has waited `ms` for `what`; the first call starts the
+      // clock, and the morph tries again when it runs out.
+      const waitedOut = (what: 'ready' | 'clone', ms: number) => {
+        if (t.waits[what] === 'over') return true
+        if (!t.waits[what]) {
+          t.waits[what] = 'waiting'
+          log(`… "${t.id}" waiting for the ${what === 'ready' ? 'destination to be ready' : 'clone to draw'}`)
           setTimeout(() => {
-            t.readyWait = 'over'
+            t.waits[what] = 'over'
             if (transitionsRef.current.includes(t)) maybeStart(t)
-          }, READY_TIMEOUT_MS)
+          }, ms)
         }
-        return
+        return false
       }
+      // Held back for a destination marked not `ready` (its image still
+      // loading, say), and until the clone has drawn the card's content. Both
+      // clocks start together, so the longest wait is the longer cap, not both.
+      const ready = isReady(t.target) || waitedOut('ready', READY_TIMEOUT_MS)
+      const drawn = t.clone === 'drawn' || waitedOut('clone', CLONE_DRAW_TIMEOUT_MS)
+      if (!ready || !drawn) return
       t.phase = 'opening'
       // The destination's children as they are now, which may have changed
       // since it was measured.
@@ -245,21 +295,46 @@ export function SharedTransitionProvider({
       )
       sync([...transitionsRef.current])
       const progress = t.progress
+      const cardHidden = t.source.hidden
       const key = t.key // capture primitives only — do NOT close over `t` in the worklet
-      const source = t.source
-      // wait one frame so the OverlayHost renders the clone with both rects
+      // One frame for the clone to re-render with both rects. Then, in a single
+      // UI frame, the card hides under the clone (drawn exactly over it by now)
+      // and the morph starts. Hiding it any earlier left its slot empty until
+      // the clone's copy of its image had painted: a visible blink.
       requestAnimationFrame(() => {
-        // Hide the real card only now, as the clone (drawn exactly over it) starts
-        // to move. Hiding it on tap left its slot empty until the clone rendered,
-        // 70–110 ms later behind the destination's mount: a visible blink.
-        if (transitionsRef.current.some((x) => x.key === key)) source.hidden.value = 1
-        progress.value = withSpring(1, MORPH_SPRING, (finished) => {
+        if (!transitionsRef.current.some((x) => x.key === key)) return
+        runOnUI(() => {
           'worklet'
-          if (finished) runOnJS(onOpened)(key)
-        })
+          cardHidden.value = 1
+          progress.value = withSpring(1, MORPH_SPRING, (finished) => {
+            'worklet'
+            if (finished) runOnJS(onOpened)(key)
+          })
+        })()
       })
     },
     [sync, onOpened]
+  )
+
+  // The clone has laid out: it has drawn the card's content CLONE_DRAW_FRAMES
+  // later, and a waiting morph can start.
+  const cloneLaidOut = React.useCallback(
+    (key: number) => {
+      const t = transitionsRef.current.find((x) => x.key === key)
+      if (!t || t.clone !== 'new') return
+      t.clone = 'laidOut'
+      let frames = CLONE_DRAW_FRAMES
+      const tick = () => {
+        if (--frames > 0) {
+          requestAnimationFrame(tick)
+          return
+        }
+        t.clone = 'drawn'
+        if (transitionsRef.current.includes(t)) maybeStart(t)
+      }
+      requestAnimationFrame(tick)
+    },
+    [maybeStart]
   )
 
   const beginFromHandle = React.useCallback(
@@ -294,7 +369,8 @@ export function SharedTransitionProvider({
         progress: makeMutable(0),
         cloneOpacity: makeMutable(1),
         phase: 'pending',
-        readyWait: 'idle',
+        clone: 'new',
+        waits: {},
       }
       // The card stays visible until the morph starts (see maybeStart).
       sync([...transitionsRef.current, t])
@@ -470,8 +546,7 @@ export function SharedTransitionProvider({
         .find((x) => x.id === id && (x.phase === 'open' || x.phase === 'opening'))
       if (!t) return
       t.phase = 'dismissing'
-      if (t.target) t.target.hidden.value = 1
-      t.cloneOpacity.value = 1
+      takeOver(t.target?.hidden ?? null, t.cloneOpacity)
       // The finger is already moving, so the clone shows at once and takes the
       // fresh rect as soon as it is measured.
       void refreshForDismiss(t)
@@ -485,9 +560,8 @@ export function SharedTransitionProvider({
       .find((x) => x.id === id && x.phase === 'dismissing')
     if (!t) return
     t.phase = 'open'
-    // Back on the hero: show it under the clone, then fade the clone out.
-    if (t.target) t.target.hidden.value = 0
-    t.cloneOpacity.value = withTiming(0, { duration: HANDOFF_MS })
+    // Back on the hero.
+    handOff(t.target?.hidden ?? null, t.cloneOpacity)
   }, [])
 
   const completeDismiss = React.useCallback(
@@ -496,16 +570,11 @@ export function SharedTransitionProvider({
         .reverse()
         .find((x) => x.id === id && x.phase === 'dismissing')
       if (!t) return
-      // Hand off to the card: show it under the clone, which by now draws the
-      // card's own content, then fade the clone out over it instead of cutting,
-      // so any difference between the two blends. Removed when the fade ends.
+      // Hand off to the card, which the clone draws by now; the transition goes
+      // when the clone has faded out over it.
       t.phase = 'closed'
-      t.source.hidden.value = 0
       const key = t.key
-      t.cloneOpacity.value = withTiming(0, { duration: HANDOFF_MS }, () => {
-        'worklet'
-        runOnJS(removeTransition)(key)
-      })
+      handOff(t.source.hidden, t.cloneOpacity, () => removeTransition(key))
     },
     [removeTransition]
   )
@@ -534,8 +603,7 @@ export function SharedTransitionProvider({
       }
       const run = () => {
         if (!transitionsRef.current.includes(t)) return
-        if (t.target) t.target.hidden.value = 1
-        t.cloneOpacity.value = 1
+        takeOver(t.target?.hidden ?? null, t.cloneOpacity)
         t.progress.value = withSpring(0, MORPH_SPRING, (finished) => {
           'worklet'
           if (finished) runOnJS(finish)()
@@ -606,10 +674,18 @@ export function SharedTransitionProvider({
             // above everything, so the clone stays visible over the modal. Mounted
             // only while a transition is live.
             <FullWindowOverlay>
-              <OverlayHost transitions={transitions} dimColor={dimColor} />
+              <OverlayHost
+                transitions={transitions}
+                dimColor={dimColor}
+                onCloneLayout={cloneLaidOut}
+              />
             </FullWindowOverlay>
           ) : (
-            <OverlayHost transitions={transitions} dimColor={dimColor} />
+            <OverlayHost
+                transitions={transitions}
+                dimColor={dimColor}
+                onCloneLayout={cloneLaidOut}
+              />
           )}
           {debug ? <DebugHud /> : null}
         </Portal>

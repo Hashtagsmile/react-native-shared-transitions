@@ -1,6 +1,6 @@
 import React from 'react'
 import { Text } from 'react-native'
-import { act, render } from '@testing-library/react-native'
+import { act, fireEvent, render } from '@testing-library/react-native'
 import * as Reanimated from 'react-native-reanimated'
 import {
   SharedTransitionProvider,
@@ -65,6 +65,7 @@ function renderProvider() {
   )
   return { ...screen, c: () => controller! }
 }
+type Screen = ReturnType<typeof renderProvider>
 
 // Lets measurements (promises) resolve.
 const flush = () =>
@@ -73,13 +74,27 @@ const flush = () =>
   })
 const nextFrame = () => act(() => jest.advanceTimersByTime(16))
 
+// The clone lays out, and draws the card's content three frames later.
+function drawClone(screen: Screen) {
+  const clones = screen.getAllByTestId('shared-transition-clone')
+  fireEvent(clones[clones.length - 1], 'layout', {
+    nativeEvent: { layout: { x: 0, y: 0, width: 100, height: 100 } },
+  })
+  nextFrame()
+  nextFrame()
+  nextFrame()
+}
+
 // Taps the card and mounts the destinations, as navigating to a detail does:
 // destinations mount after `begin`, and claim the transition as they mount.
+// The clone draws too, unless a test leaves that out.
 async function openDetail(
-  c: () => SharedTransitionController,
+  screen: Screen,
   card: SharedElementHandle,
-  destinations: SharedElementHandle[]
+  destinations: SharedElementHandle[],
+  { cloneDraws = true } = {}
 ) {
+  const { c } = screen
   act(() => c().register(card))
   act(() => c().begin(card.id))
   act(() =>
@@ -89,6 +104,7 @@ async function openDetail(
     })
   )
   await flush()
+  if (cloneDraws) drawClone(screen)
 }
 
 describe('the clone cross-fade', () => {
@@ -103,17 +119,55 @@ describe('the clone cross-fade', () => {
   })
 })
 
+describe('the open', () => {
+  it('keeps the card on screen until the clone has drawn it, then hides it as the morph starts', async () => {
+    const screen = renderProvider()
+    const { c } = screen
+    const card = element('a', 'card')
+    await openDetail(screen, card.handle, [element('a', 'hero').handle], { cloneDraws: false })
+    expect(c().getPhase('a')).toBe('pending')
+    expect(card.handle.hidden.value).toBe(0)
+    // Both rects are measured, but the clone hasn't drawn the card yet: the
+    // card stays, and the morph waits.
+    act(() => jest.advanceTimersByTime(80))
+    const progress = c().getProgress('a')!
+    expect(c().getPhase('a')).toBe('pending')
+    expect(card.handle.hidden.value).toBe(0)
+    expect(progress.value).toBe(0)
+    // Drawn: the card hides as the morph starts, in the same step.
+    drawClone(screen)
+    expect(card.handle.hidden.value).toBe(1)
+    expect(progress.value).toBe(1)
+  })
+
+  it('stops waiting for the clone after 100 ms', async () => {
+    const screen = renderProvider()
+    const { c } = screen
+    const card = element('a', 'card')
+    await openDetail(screen, card.handle, [element('a', 'hero').handle], { cloneDraws: false })
+    act(() => jest.advanceTimersByTime(99))
+    expect(c().getPhase('a')).toBe('pending')
+    expect(card.handle.hidden.value).toBe(0)
+    act(() => jest.advanceTimersByTime(1))
+    expect(c().getPhase('a')).toBe('opening')
+    nextFrame()
+    expect(card.handle.hidden.value).toBe(1)
+  })
+})
+
 describe('ready', () => {
   it('starts at once when the destination says nothing', async () => {
-    const { c } = renderProvider()
-    await openDetail(c, element('a', 'card').handle, [element('a', 'hero').handle])
+    const screen = renderProvider()
+    const { c } = screen
+    await openDetail(screen, element('a', 'card').handle, [element('a', 'hero').handle])
     expect(c().getPhase('a')).toBe('opening')
   })
 
   it('waits for a destination that is not ready, and starts when it is', async () => {
-    const { c } = renderProvider()
+    const screen = renderProvider()
+    const { c } = screen
     const hero = element('a', 'hero', { ready: false })
-    await openDetail(c, element('a', 'card').handle, [hero.handle])
+    await openDetail(screen, element('a', 'card').handle, [hero.handle])
     expect(c().getPhase('a')).toBe('pending')
     hero.state.ready = true
     act(() => c().elementChanged(hero.handle))
@@ -121,8 +175,12 @@ describe('ready', () => {
   })
 
   it('stops waiting after 250 ms', async () => {
-    const { c } = renderProvider()
-    await openDetail(c, element('a', 'card').handle, [element('a', 'hero', { ready: false }).handle])
+    const screen = renderProvider()
+    const { c } = screen
+    // The clone never reports drawing, so its 100 ms wait runs out first.
+    await openDetail(screen, element('a', 'card').handle, [element('a', 'hero', { ready: false }).handle], {
+      cloneDraws: false,
+    })
     act(() => jest.advanceTimersByTime(249))
     expect(c().getPhase('a')).toBe('pending')
     act(() => jest.advanceTimersByTime(1))
@@ -132,10 +190,10 @@ describe('ready', () => {
 
 describe('enabled', () => {
   it('only lets an enabled element be the destination', async () => {
-    const { c } = renderProvider()
+    const screen = renderProvider()
     const off = element('a', 'slide 1', { enabled: false })
     const on = element('a', 'slide 2')
-    await openDetail(c, element('a', 'card').handle, [off.handle, on.handle])
+    await openDetail(screen, element('a', 'card').handle, [off.handle, on.handle])
     expect(off.handle.hidden.value).toBe(0)
     expect(on.handle.hidden.value).toBe(1)
     expect(on.handle.measure).toHaveBeenCalled()
@@ -143,11 +201,12 @@ describe('enabled', () => {
   })
 
   it('hands the destination over, and dismisses from the slide on screen', async () => {
-    const { c, getByText, queryByText } = renderProvider()
+    const screen = renderProvider()
+    const { c, getByText, queryByText } = screen
     const card = element('a', 'card')
     const slide1 = element('a', 'slide 1')
     const slide2 = element('a', 'slide 2', { enabled: false })
-    await openDetail(c, card.handle, [slide1.handle, slide2.handle])
+    await openDetail(screen, card.handle, [slide1.handle, slide2.handle])
     nextFrame()
     finishAnimations() // the morph lands; the clone fades out over slide 1
     finishAnimations()
