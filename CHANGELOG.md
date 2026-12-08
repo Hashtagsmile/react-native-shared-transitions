@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-08
+
+### Fixed
+- **No blink when a morph starts.** The card was hidden as soon as both rects were measured, but the
+  clone draws a fresh copy of the card's content, and an image in it takes a few frames to decode and
+  paint: for about 50 ms neither the card nor the clone was on screen. The card now stays visible,
+  under the clone, until the clone has drawn (three frames after its first layout, at most 100 ms),
+  and then hides in the same UI frame as the morph starts. The wait for a `ready` destination runs
+  alongside, so the longest a morph waits is still 250 ms.
+- **Every swap between the clone and a real element happens in one UI frame**, at both ends of a
+  morph: hiding the card, handing back to the hero, and handing back to the card on close, where it
+  shows before the clone fades out. Before, these were separate writes from JS that could land a
+  frame apart.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added
@@ -150,7 +164,8 @@ First release.
 - Distinct `zoom`/`containerTransform` quality tiers and a `@react-navigation`-core adapter are
   planned for upcoming releases.
 
-[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.1.0...v0.1.1
