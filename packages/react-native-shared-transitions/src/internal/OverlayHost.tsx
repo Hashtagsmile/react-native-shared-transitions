@@ -2,6 +2,7 @@ import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, { useAnimatedStyle } from 'react-native-reanimated'
 import type { Transition } from '../context'
+import { crossfadeOpacities } from './crossfade'
 
 /**
  * Renders one absolutely-positioned "clone" per live transition, morphing it from
@@ -62,8 +63,13 @@ function Clone({
     }
   })
 
+  // The target fades in over the source, then the source fades out under it
+  // (see crossfadeOpacities). Opacity only: scaling the content would distort it.
+  const sourceLayerStyle = useAnimatedStyle(() => ({
+    opacity: crossfadeOpacities(progress.value).source,
+  }))
   const targetLayerStyle = useAnimatedStyle(() => ({
-    opacity: progress.value,
+    opacity: crossfadeOpacities(progress.value).target,
   }))
 
   // Backdrop dims in as the card expands, and out again as it settles/dismisses.
@@ -83,7 +89,9 @@ function Clone({
         />
       ) : null}
       <Animated.View pointerEvents="none" style={[styles.clone, containerStyle]}>
-        <View style={StyleSheet.absoluteFill}>{sourceNode}</View>
+        <Animated.View style={[StyleSheet.absoluteFill, sourceLayerStyle]}>
+          {sourceNode}
+        </Animated.View>
         {targetNode ? (
           <Animated.View style={[StyleSheet.absoluteFill, targetLayerStyle]}>
             {targetNode}

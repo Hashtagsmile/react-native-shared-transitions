@@ -6,11 +6,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
+### Added
+- **`enabled` on `SharedElement`**, default `true`, for a destination that changes while the detail
+  is open, such as a hero carousel. Several elements can share an id; only an enabled one is the
+  card or the hero. Wrap each slide and set `enabled={index === activeIndex}`: switching hands the
+  hero over (the new slide takes on the old one's hidden state, the old one shows again), and a
+  dismiss shrinks the slide on screen back into the card.
+- **`ready` on `SharedElement`**, opt-in: while a hero's `ready` is `false` (its image still loading,
+  say), the morph waits for it, for at most 250 ms.
+- README: GIFs of the transition, the carousel pattern, and how to get a clean morph.
+
 ### Changed
 - **The library is quiet unless `debug` is on.** In development it used to print an `[RNST]` line to
   the console for every shared element that mounted and every step of every transition, in every
   app using it. Those events now log only with `<SharedTransitionProvider debug>`. A
   `SharedElement` with no provider above it is the one exception: it warns once.
+
+### Fixed
+- **The card no longer shows through the hero.** The clone drew the card's content at full opacity
+  for the whole morph and faded the hero's in on top, so a hero with transparent areas or different
+  framing showed the card through it to the end. The hero's content now fades in over the first half
+  of the morph and the card's fades out under it over the second, so the clone stays opaque
+  throughout and ends on the hero alone; the reverse morph runs the same curve backwards.
+- **No pop when a morph lands at either end.** A close, and a swipe that springs back, swapped the
+  clone for the real element in a single frame. Like the open already did, they now show the element
+  under the clone and fade the clone out over 140 ms.
+- **A dismiss starts from the hero as it is now.** The swipe and the back button measure the hero
+  again and draw its current content, rather than reusing what was captured on open.
 
 ## [0.2.0] - 2026-12-08
 
@@ -126,7 +150,8 @@ First release.
 - Distinct `zoom`/`containerTransform` quality tiers and a `@react-navigation`-core adapter are
   planned for upcoming releases.
 
-[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/releases/tag/v0.1.0
