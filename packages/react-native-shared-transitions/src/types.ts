@@ -47,6 +47,11 @@ export interface SharedElementHandle {
   isReady?: () => boolean
   /** On a card: called as a dismiss back to it starts (its `onDismissStart` prop). */
   onDismissStart?: () => void
+  /**
+   * The mounted view to take a picture of, in the provider's `snapshot` mode. Absent means the
+   * element can't be pictured, and the clone re-renders its content.
+   */
+  getView?: () => unknown
 }
 
 /** Imperative controller returned by {@link useSharedTransition}. */
