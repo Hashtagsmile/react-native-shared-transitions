@@ -15,6 +15,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   scroll event, and the hero never learned the content was scrolled, so a downward drag dismissed
   even halfway down the list.
 
+### Changed
+- **The README is rewritten for the npm page:** requirements and tested versions, complete
+  Expo Router and React Navigation examples, the FlashList and FlatList setup, and an API reference
+  with every prop, option and return value. Its links are absolute, so they work on npm.
+
 ## [0.1.0] - 2026-12-08
 
 First release.

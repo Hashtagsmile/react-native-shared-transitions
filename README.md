@@ -34,7 +34,7 @@ npm.
 │       └── lib/                            # Built by react-native-builder-bob (ESM + types), not committed
 ├── apps/
 │   └── expo-shared-transitions-example/    # Expo Router example (feed → detail → deeper)
-└── .github/workflows/                      # CI
+└── .github/workflows/                      # CI, and the npm release
 ```
 
 ## Develop
