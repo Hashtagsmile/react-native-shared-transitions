@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { SharedValue } from 'react-native-reanimated'
+import type { AnimatedRef, SharedValue } from 'react-native-reanimated'
 
 /** A rectangle in window (screen) coordinates. */
 export interface Rect {
@@ -27,8 +27,12 @@ export interface SharedTransitionConfig {
 /** Registered source/target element the controller can drive. */
 export interface SharedElementHandle {
   id: string
-  /** Measure the element's current window rect (null if not measurable). */
-  measure: () => Promise<Rect | null>
+  /**
+   * Measure the element's current rect relative to `origin`'s top-left corner
+   * (the overlay's), or in window coordinates without one. Null if not measurable.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  measure: (origin?: AnimatedRef<any> | null) => Promise<Rect | null>
   /** The React node to clone into the overlay. */
   getNode: () => ReactNode
   /** Corner radius to interpolate from/to. */

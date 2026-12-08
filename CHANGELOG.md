@@ -60,6 +60,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   only appeared once both ends were measured, 70–110 ms later behind the detail screen's mount, so
   its slot sat empty. It now stays until the clone, drawn exactly over it, starts to move. Checked
   frame by frame in an iOS simulator recording.
+- **On Android the morph no longer jumps by the status bar's height.** With edge-to-edge,
+  `measure` put every point about 24 dp too high, while the overlay draws from the top of the
+  screen: the image started above its card, landed above the hero and then dropped into place, and
+  on the way back it landed over the search bar before snapping onto the card. Positions are now
+  measured relative to a marker at the overlay's top-left corner, together with it and by the same
+  method (Reanimated's `measure`, or `measureInWindow` when that fails), so whatever offset a method
+  has cancels out. Checked frame by frame on an Android 11 emulator (open, back button, short and
+  slow swipes, a chain from a detail's grid and back) and again on the iOS simulator.
 - **No blended frame as the detail opens or closes on iOS.** With the detail on a stack route with
   `animation: 'none'`, react-native-screens ran a zero-length fade that showed one frame of the feed
   and the detail mixed (8–25 ms in simulator recordings). The see-through modal above has no such
@@ -69,5 +77,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Known limitations
 - Going back from a detail scrolled so far that the hero is off-screen, the clone starts where the
   hero was before scrolling and flies from there to the card.
+- On Android, the hardware back button (or back gesture) closes the detail at once, without the
+  reverse morph.
 - Return-to-scrolled-source, distinct `zoom`/`containerTransform` quality tiers, and a
   `@react-navigation`-core adapter are planned for upcoming releases.

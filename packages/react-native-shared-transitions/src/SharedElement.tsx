@@ -51,7 +51,7 @@ export function SharedElement({
 
   const handle = React.useRef<SharedElementHandle>({
     id,
-    measure: () => measureAsync(aref),
+    measure: (origin) => measureAsync(aref, origin),
     getNode: () => childrenRef.current,
     getBorderRadius: () => radiusRef.current,
     getConfig: () => ({ type: configRef.current.type, duration: configRef.current.duration }),

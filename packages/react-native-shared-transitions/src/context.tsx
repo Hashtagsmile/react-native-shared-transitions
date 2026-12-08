@@ -1,9 +1,10 @@
 import React from 'react'
-import { AccessibilityInfo, Platform } from 'react-native'
+import { AccessibilityInfo, Platform, StyleSheet } from 'react-native'
 import { Host, Portal } from 'react-native-portalize'
 import { FullWindowOverlay } from 'react-native-screens'
-import {
+import Animated, {
   makeMutable,
+  useAnimatedRef,
   withSpring,
   withTiming,
   runOnJS,
@@ -87,6 +88,9 @@ export function SharedTransitionProvider({
   const elementsRef = React.useRef<Map<string, Set<SharedElementHandle>>>(new Map())
   const keyRef = React.useRef(0)
   const reduceMotionRef = React.useRef(false)
+  // A marker at the overlay's top-left corner. Rects are measured relative to
+  // it, so they're in the overlay's coordinates whatever `measure` takes as zero.
+  const originRef = useAnimatedRef<Animated.View>()
 
   React.useEffect(() => {
     let mounted = true
@@ -140,9 +144,8 @@ export function SharedTransitionProvider({
         // Self-heal: if this element was part of a live transition, don't leave
         // the source card stuck hidden. Reveal it and drop the entry. This covers
         // the destination unmounting on back-navigation without an explicit dismiss.
-        // Skip transitions that are mid-dismiss — those pop the screen FIRST and
-        // then animate the clone over the previous screen, so we must NOT tear
-        // them down when the destination unmounts.
+        // Skip transitions that are mid-dismiss: the reverse morph finishes them
+        // and reveals the card itself.
         const related = transitionsRef.current.filter(
           (t) =>
             (t.source === handle || t.target === handle) && t.phase !== 'dismissing'
@@ -240,7 +243,7 @@ export function SharedTransitionProvider({
       sync([...transitionsRef.current, t])
       devWarn(`… "${source.id}" pending created, measuring source…`)
 
-      source.measure().then((rect) => {
+      source.measure(originRef).then((rect) => {
         if (!rect) {
           devWarn(`⚠️ "${source.id}" source measure = NULL → will fall back`)
           return // will be reaped by the pending timeout
@@ -297,7 +300,7 @@ export function SharedTransitionProvider({
       devWarn(`✓ destination "${target.id}" claimed, measuring…`)
       target.hidden.value = 1
       t.target = target
-      target.measure().then((rect) => {
+      target.measure(originRef).then((rect) => {
         if (!rect) {
           devWarn(`⚠️ destination "${target.id}" measure = NULL → PLAIN NAVIGATION`)
           abort(t.key)
@@ -411,6 +414,13 @@ export function SharedTransitionProvider({
       <Host>
         {children}
         <Portal>
+          {/* The overlay's top-left corner, in the portal with the clones. */}
+          <Animated.View
+            ref={originRef}
+            collapsable={false}
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+          />
           {transitions.length === 0 ? null : Platform.OS === 'ios' ? (
             // On iOS the destination is a modal, which UIKit draws above the app's
             // root view (and this portal with it). FullWindowOverlay is a window

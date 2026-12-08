@@ -215,6 +215,8 @@ Honest about where it's at — these land in upcoming releases:
 
 - **Return-to-scrolled-source:** if you scroll a "more like this" grid far down and then dismiss, the
   hero morphs back toward the card's original position, which may be off-screen.
+- **Android back button:** the hardware back button (or back gesture) closes the detail at once,
+  without the reverse morph. The on-screen back button and swipe-to-dismiss play it.
 - **`zoom` vs `containerTransform`** are the same in v0.1 (distinct quality tiers are coming).
 - **`@react-navigation`-core adapter** (non-Expo-Router) isn't shipped yet — use the imperative
   primitive in the meantime.
