@@ -4,7 +4,8 @@
 [![CI](https://github.com/Hashtagsmile/react-native-shared-transitions/actions/workflows/ci.yml/badge.svg)](https://github.com/Hashtagsmile/react-native-shared-transitions/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/Hashtagsmile/react-native-shared-transitions/blob/main/LICENSE)
 
-Pinterest-style shared-element transitions for React Native and Expo Router. Tap a card and it grows
+Pinterest-style shared-element transitions for React Native, with adapters for Expo Router and React
+Navigation. Tap a card and it grows
 into the detail screen's hero; swipe the hero down and it shrinks back into the card. The transition
 looks the same on iOS and Android, with no native module and no experimental flag.
 
@@ -24,8 +25,8 @@ looks the same on iOS and Android, with no native module and no experimental fla
 - **Android back button** plays the reverse morph too.
 - **Chains.** Cards on a detail screen open further details, and each one closes back into the card
   it came from.
-- **Expo Router or any navigator.** Use `Link.Zoom` with Expo Router, or the imperative API with
-  React Navigation and others.
+- **Expo Router, React Navigation or any navigator.** Each has an adapter that navigates and goes
+  back for you; for anything else there's a small imperative API.
 - **Safe fallback.** With no matching hero on the next screen, or with Reduce Motion on, it's a
   plain navigation.
 
@@ -46,7 +47,9 @@ want the same transition on Android.
 - `react-native-gesture-handler` 2 or later
 - `react-native-screens` 3.29 or later
 - `react-native-portalize` 1 or later
-- `expo-router`, only for the `react-native-shared-transitions/expo-router` entry
+- `expo-router` 3 or later, only for the `react-native-shared-transitions/expo-router` entry
+- `@react-navigation/native` 6 or later, only for the `react-native-shared-transitions/react-navigation`
+  entry
 
 Developed and tested with Expo SDK 54 (React Native 0.81, Reanimated 4.1, Gesture Handler 2.28).
 
@@ -230,7 +233,63 @@ const renderScrollComponent = React.useMemo(
 Put `Link.Zoom` cards on the detail screen, such as a "More like this" grid, to open further detail
 screens. Each one closes back into the card it was opened from.
 
-## Without Expo Router
+## With React Navigation
+
+The `react-native-shared-transitions/react-navigation` entry works the same way. Mount the provider
+around your `NavigationContainer`, and present the detail screen as in step 1, which in a native
+stack looks like this:
+
+```tsx
+<Stack.Screen
+  name="Pin"
+  component={PinDetail}
+  options={{
+    presentation: 'transparentModal',
+    animation: 'none',
+    gestureEnabled: false,
+    contentStyle: { backgroundColor: 'transparent' },
+  }}
+/>
+```
+
+Wrap the card with `LinkZoom`, naming the screen to open and its params:
+
+```tsx
+import { LinkZoom } from 'react-native-shared-transitions/react-navigation'
+
+<LinkZoom
+  screen="Pin"
+  params={{ id: pin.id }}
+  id={`pin-${pin.id}`}
+  borderRadius={16}
+  style={{ width: '100%', height: 240, borderRadius: 16, overflow: 'hidden' }}
+>
+  <Image source={{ uri: pin.uri }} style={{ width: '100%', height: '100%' }} />
+</LinkZoom>
+```
+
+On the detail screen, everything is as in step 3 except the import:
+
+```tsx
+import { useSharedElementDismiss } from 'react-native-shared-transitions/react-navigation'
+```
+
+It goes back with `navigation.goBack()` when the reverse morph ends, and makes Android's back button
+play the morph too.
+
+To open a detail from a detail of the same screen, such as a "More like this" card, push it with
+`action`. `navigate` to the screen you're already on updates its params instead of opening a new
+one:
+
+```tsx
+import { StackActions } from '@react-navigation/native'
+
+<LinkZoom action={StackActions.push('Pin', { id: related.id })} id={`pin-${related.id}`} style={cardStyle}>
+  <Image source={{ uri: related.uri }} style={{ width: '100%', height: '100%' }} />
+</LinkZoom>
+```
+
+## Other navigators
 
 The core works with any navigator. Give the card and the hero the same `SharedElement` id, and call
 `begin` right before you navigate:
@@ -238,50 +297,35 @@ The core works with any navigator. Give the card and the hero the same `SharedEl
 ```tsx
 import { SharedElement, useSharedTransition } from 'react-native-shared-transitions'
 
-function PinCard({ pin }) {
-  const navigation = useNavigation()
-  const { begin } = useSharedTransition()
+const { begin } = useSharedTransition()
 
-  return (
-    <Pressable
-      onPress={() => {
-        begin(`pin-${pin.id}`)
-        navigation.navigate('Pin', { id: pin.id })
-      }}
-    >
-      <SharedElement id={`pin-${pin.id}`} borderRadius={16} style={{ width: '100%', height: 240 }}>
-        <Image source={{ uri: pin.uri }} style={{ width: '100%', height: '100%' }} />
-      </SharedElement>
-    </Pressable>
-  )
-}
+<Pressable
+  onPress={() => {
+    begin(`pin-${pin.id}`)
+    openPin(pin.id) // your navigation
+  }}
+>
+  <SharedElement id={`pin-${pin.id}`} borderRadius={16} style={{ width: '100%', height: 240 }}>
+    <Image source={{ uri: pin.uri }} style={{ width: '100%', height: '100%' }} />
+  </SharedElement>
+</Pressable>
 ```
 
-Present the detail screen as in step 1: a transparent modal with no animation, which in React
-Navigation's native stack is `presentation: 'transparentModal'` with `animation: 'none'`.
-
-On the detail screen, import `useSharedElementDismiss` from the main entry and pass `onClose`, which
-runs when the reverse morph ends. For Android's back button, register `handleBackPress` while the
-screen is focused:
+Present the detail screen as in step 1: transparent, with no animation of its own. On it, import
+`useSharedElementDismiss` from the main entry and pass `onClose`, which runs when the reverse morph
+ends:
 
 ```tsx
-import { BackHandler } from 'react-native'
-import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import { useSharedElementDismiss } from 'react-native-shared-transitions'
 
-const navigation = useNavigation()
 const { gesture, contentStyle, backgroundStyle, handleBackPress } = useSharedElementDismiss(
   `pin-${id}`,
-  { onClose: () => navigation.goBack() }
-)
-
-useFocusEffect(
-  React.useCallback(() => {
-    const subscription = BackHandler.addEventListener('hardwareBackPress', handleBackPress)
-    return () => subscription.remove()
-  }, [handleBackPress])
+  { onClose: () => goBack() } // your navigation
 )
 ```
+
+For Android's back button, add `handleBackPress` as a `BackHandler` listener while the screen is
+focused. It plays the reverse morph and returns `true` when it takes the press.
 
 ## API
 
@@ -308,22 +352,26 @@ fill it (`width` and `height` of `'100%'`).
 | `duration` | `number` | `320` | The morph's length in milliseconds. Set it on the card. |
 | `type` | `'containerTransform' \| 'zoom'` | `'containerTransform'` | Set it on the card. Both look the same for now. |
 
-### `<Link.Zoom>`
+### `<Link.Zoom>` and `<LinkZoom>`
 
-From `react-native-shared-transitions/expo-router`. A card that starts the morph and navigates to
-`href` when pressed. It takes `href`, `onPress` (called before navigating) and the `SharedElement`
-props above. `Link` is Expo Router's `Link` with `Zoom` added, so `<Link href>` works as usual.
+A card that starts the morph and then navigates when pressed. Both take `onPress` (called before
+navigating) and the `SharedElement` props above, plus where to go:
+
+| Entry | Component | Where to go |
+| --- | --- | --- |
+| `/expo-router` | `Link.Zoom` (or `LinkZoom`) | `href`, as for Expo Router's `Link`. `Link` is Expo Router's `Link` with `Zoom` added, so `<Link href>` works as usual. |
+| `/react-navigation` | `LinkZoom` | `screen` and `params`, as for `navigation.navigate`, or an `action` to dispatch instead, such as `StackActions.push(...)`. |
 
 ### `useSharedElementDismiss(id, options?)`
 
-Swipe-to-dismiss and the reverse morph for a detail screen. Import it from
-`react-native-shared-transitions/expo-router` with Expo Router: it calls `router.back()` when the
-reverse morph ends and handles Android's back button while the screen is focused. The main entry's
-version does neither, so pass `onClose` and register `handleBackPress` yourself.
+Swipe-to-dismiss and the reverse morph for a detail screen. Import it from your navigator's entry:
+from `/expo-router` it calls `router.back()` when the reverse morph ends, from `/react-navigation`
+`navigation.goBack()`, and both handle Android's back button while the screen is focused. The main
+entry's version does neither, so pass `onClose` and register `handleBackPress` yourself.
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `onClose` | `() => void` | `router.back()` (Expo Router entry) | Runs when the reverse morph ends. |
+| `onClose` | `() => void` | `router.back()` or `navigation.goBack()` (navigator entries) | Runs when the reverse morph ends. |
 | `dismissDistance` | `number` | `220` | The drag distance, in pixels, that maps to a full close. |
 | `threshold` | `number` | `120` | The drag distance, in pixels, past which letting go closes. A fast flick closes too. |
 
@@ -348,7 +396,6 @@ version does neither, so pass `onClose` and register `handleBackPress` yourself.
 ## Limitations
 
 - `type="zoom"` looks the same as `containerTransform` for now.
-- There's no dedicated React Navigation adapter yet. Use the imperative API above.
 
 ## Contributing
 

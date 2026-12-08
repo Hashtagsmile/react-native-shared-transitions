@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
+### Added
+- **A React Navigation adapter**, `react-native-shared-transitions/react-navigation`. Its `LinkZoom`
+  opens a screen with `navigation.navigate(screen, params)`, or dispatches an `action` such as
+  `StackActions.push(...)` to open a detail from a detail of the same screen. Its
+  `useSharedElementDismiss` goes back with `navigation.goBack()` when the reverse morph ends, and
+  plays the morph on Android's back button while the screen is focused.
+
+### Changed
+- `expo-router` and `@react-navigation/native` are listed as optional peer dependencies, so npm
+  checks their versions when they're installed.
+
 ## [0.1.1] - 2026-12-08
 
 ### Added
@@ -107,6 +120,7 @@ First release.
 - Distinct `zoom`/`containerTransform` quality tiers and a `@react-navigation`-core adapter are
   planned for upcoming releases.
 
-[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/releases/tag/v0.1.0
