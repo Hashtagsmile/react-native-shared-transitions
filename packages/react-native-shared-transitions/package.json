@@ -1,7 +1,7 @@
 {
   "name": "react-native-shared-transitions",
-  "version": "0.1.1",
-  "description": "Cross-platform shared-element / Pinterest-style container transitions for React Native & Expo Router. One provider, wrap a card, it morphs into the detail screen — identically on iOS and Android, no native module, no build flag.",
+  "version": "0.2.0",
+  "description": "Cross-platform shared-element / Pinterest-style container transitions for React Native, Expo Router and React Navigation. One provider, wrap a card, it morphs into the detail screen — identically on iOS and Android, no native module, no build flag.",
   "author": "Oliver Lindblad",
   "license": "MIT",
   "repository": {
@@ -31,6 +31,12 @@
       "react-native": "./src/expo-router/index.ts",
       "default": "./lib/module/expo-router/index.js"
     },
+    "./react-navigation": {
+      "source": "./src/react-navigation/index.ts",
+      "types": "./lib/typescript/src/react-navigation/index.d.ts",
+      "react-native": "./src/react-navigation/index.ts",
+      "default": "./lib/module/react-navigation/index.js"
+    },
     "./package.json": "./package.json"
   },
   "sideEffects": false,
@@ -56,6 +62,7 @@
     "react-native",
     "expo",
     "expo-router",
+    "react-navigation",
     "shared-element",
     "shared-element-transition",
     "shared-transition",
@@ -71,6 +78,8 @@
     "typescript"
   ],
   "peerDependencies": {
+    "@react-navigation/native": ">=6.0.0",
+    "expo-router": ">=3.0.0",
     "react": ">=18.2.0 <21",
     "react-native": ">=0.70.0 <1",
     "react-native-gesture-handler": ">=2.0.0",
@@ -79,12 +88,16 @@
     "react-native-screens": ">=3.29.0"
   },
   "peerDependenciesMeta": {
+    "@react-navigation/native": {
+      "optional": true
+    },
     "expo-router": {
       "optional": true
     }
   },
   "devDependencies": {
     "@react-native/babel-preset": "0.81.5",
+    "@react-navigation/native": "^7.1.8",
     "@testing-library/react-native": "^13.3.3",
     "@types/jest": "^29.5.14",
     "@types/react": "^19.0.0",

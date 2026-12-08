@@ -1,6 +1,6 @@
 import * as React from 'react'
-import { BackHandler, Platform } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
+import { listenForBackPress } from '../internal/backPress'
 import {
   useSharedElementDismiss as useCoreSharedElementDismiss,
   type UseSharedElementDismissOptions,
@@ -27,11 +27,7 @@ export function useSharedElementDismiss(
   const { handleBackPress } = dismiss
 
   useFocusEffect(
-    React.useCallback(() => {
-      if (Platform.OS !== 'android') return
-      const sub = BackHandler.addEventListener('hardwareBackPress', handleBackPress)
-      return () => sub.remove()
-    }, [handleBackPress])
+    React.useCallback(() => listenForBackPress(handleBackPress), [handleBackPress])
   )
 
   return dismiss

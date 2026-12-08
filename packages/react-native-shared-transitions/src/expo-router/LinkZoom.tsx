@@ -1,27 +1,12 @@
 import * as React from 'react'
-import { Pressable, type StyleProp, type ViewStyle } from 'react-native'
 import { Link as ExpoLink, useRouter } from 'expo-router'
-import { SharedElement } from '../SharedElement'
-import { useSharedTransition } from '../useSharedTransition'
-import type { SharedTransitionType } from '../types'
+import { LinkZoomBase, type LinkZoomBaseProps } from '../internal/LinkZoomBase'
 
 type ExpoLinkProps = React.ComponentProps<typeof ExpoLink>
 
-export type LinkZoomProps = {
+export type LinkZoomProps = LinkZoomBaseProps & {
   /** Route to navigate to (same as Expo Router's Link href). */
   href: ExpoLinkProps['href']
-  /** Match id — must equal the `<SharedElement id>` on the destination hero. */
-  id: string
-  /** Corner radius to interpolate during the morph. Default 0. */
-  borderRadius?: number
-  /** Morph style. Default `containerTransform`. */
-  type?: SharedTransitionType
-  /** Open morph duration (ms). Default 320. */
-  duration?: number
-  /** Box style for the shared element (its child should fill it, e.g. width/height `'100%'`). */
-  style?: StyleProp<ViewStyle>
-  onPress?: () => void
-  children: React.ReactNode
 }
 
 /**
@@ -30,38 +15,9 @@ export type LinkZoomProps = {
  * same id morphs in. Navigates imperatively (via `useRouter`) so `begin()` is
  * guaranteed to run before navigation.
  */
-export function LinkZoom({
-  id,
-  href,
-  borderRadius,
-  type,
-  duration,
-  onPress,
-  children,
-  style,
-}: LinkZoomProps) {
-  const { begin } = useSharedTransition()
+export function LinkZoom({ href, ...props }: LinkZoomProps) {
   const router = useRouter()
-
-  return (
-    <Pressable
-      onPress={() => {
-        begin(id, { type, duration })
-        onPress?.()
-        router.push(href)
-      }}
-    >
-      <SharedElement
-        id={id}
-        borderRadius={borderRadius}
-        type={type}
-        duration={duration}
-        style={style}
-      >
-        {children}
-      </SharedElement>
-    </Pressable>
-  )
+  return <LinkZoomBase {...props} navigate={() => router.push(href)} />
 }
 
 /**
