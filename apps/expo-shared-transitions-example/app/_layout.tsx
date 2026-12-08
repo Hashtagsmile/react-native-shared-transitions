@@ -15,11 +15,16 @@ export default function RootLayout() {
             <Stack.Screen
               name="pin/[id]"
               options={{
-                // Instant screen swap so the shared-element morph is the ONLY motion —
-                // no dim/fade brightness pulsing. On dismiss the pop-first flow reveals
-                // the feed instantly and the hero springs back onto its card over it.
+                // Present the detail see-through over the feed, with no animation of
+                // its own: the morph is the only motion. The detail draws its own
+                // background (useSharedElementDismiss's backgroundStyle), faded in by
+                // the morph and out on dismiss, so the card grows out of the feed and
+                // the feed emerges as it shrinks back. A modal also avoids the
+                // one-frame blend a stack screen gets from animation 'none' on iOS.
+                presentation: 'transparentModal',
                 animation: 'none',
                 gestureEnabled: false,
+                contentStyle: { backgroundColor: 'transparent' },
               }}
             />
           </Stack>

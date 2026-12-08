@@ -1,0 +1,128 @@
+name: Release
+
+# Publishes automatically when the package version changes on main:
+# bump `version` in packages/react-native-shared-transitions/package.json,
+# update CHANGELOG.md, merge to main — this workflow verifies, publishes to
+# npm, then tags v<version> and creates a GitHub Release.
+#
+# Auth: an NPM_TOKEN repository secret (an npm granular access token with
+# read and write access to this package) for the first release. npm only
+# lets you add a trusted publisher (OIDC, no token to expire) in the settings
+# of a package that already exists: once 0.1.0 is on npm, add one there
+# (Settings -> Trusted Publisher -> GitHub Actions, repository
+# Hashtagsmile/react-native-shared-transitions, workflow release.yml), and the
+# token can go.
+#
+# Provenance is only possible from a public repository, so it is switched on
+# only while this repository is public.
+#
+# Can also be run manually from the Actions tab (with an optional dry run).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/react-native-shared-transitions/package.json'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: 'Dry run (skip npm publish and release creation)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  id-token: write # npm trusted publishing + provenance
+
+concurrency: release
+
+jobs:
+  release:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read package version
+        id: pkg
+        run: echo "version=$(node -p "require('./packages/react-native-shared-transitions/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Check if this version is already published
+        id: check
+        run: |
+          PUBLISHED=$(npm view react-native-shared-transitions@${{ steps.pkg.outputs.version }} version 2>/dev/null || echo "none")
+          if [ "$PUBLISHED" = "${{ steps.pkg.outputs.version }}" ]; then
+            echo "Version ${{ steps.pkg.outputs.version }} is already on npm — nothing to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js
+        if: steps.check.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          # react-native-builder-bob needs Node 22.22.2+ or 24.15+.
+          node-version: 22.x
+          cache: 'npm'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Use an npm that supports trusted publishing
+        if: steps.check.outputs.skip != 'true'
+        run: npm install -g npm@latest
+
+      - name: Install dependencies
+        if: steps.check.outputs.skip != 'true'
+        run: npm ci
+
+      - name: Type check
+        if: steps.check.outputs.skip != 'true'
+        run: npm run type-check
+
+      - name: Lint
+        if: steps.check.outputs.skip != 'true'
+        run: npm run lint
+
+      - name: Test
+        if: steps.check.outputs.skip != 'true'
+        run: npm test
+
+      - name: Build library
+        if: steps.check.outputs.skip != 'true'
+        run: npm run build
+
+      - name: Check publish contents
+        if: steps.check.outputs.skip != 'true'
+        run: npm run check:package
+
+      - name: Publish to npm
+        if: steps.check.outputs.skip != 'true' && !inputs.dry-run
+        run: |
+          VERSION="${{ steps.pkg.outputs.version }}"
+          if npm publish --access public --workspace packages/react-native-shared-transitions; then
+            echo "Published $VERSION."
+          elif npm view "react-native-shared-transitions@$VERSION" version >/dev/null 2>&1; then
+            # A concurrent run already published this version — treat as success, not a failure.
+            echo "::notice::Version $VERSION was already published (likely a concurrent run) — skipping."
+          else
+            echo "::error::Publish failed and $VERSION is not on npm."
+            exit 1
+          fi
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: ${{ !github.event.repository.private }}
+
+      - name: Create tag and GitHub Release
+        if: steps.check.outputs.skip != 'true' && !inputs.dry-run
+        run: |
+          TAG="v${{ steps.pkg.outputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::notice::Release $TAG already exists — skipping."
+          else
+            gh release create "$TAG" \
+              --title "$TAG" \
+              --notes "See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) for details."
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

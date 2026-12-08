@@ -1,7 +1,7 @@
 {
   "name": "react-native-shared-transitions",
   "version": "0.1.0",
-  "description": "Cross-platform shared-element / Pinterest-style container transitions for React Native & Expo Router. One provider, wrap a card, it morphs into the detail screen \u2014 identically on iOS and Android, no native module, no build flag.",
+  "description": "Cross-platform shared-element / Pinterest-style container transitions for React Native & Expo Router. One provider, wrap a card, it morphs into the detail screen — identically on iOS and Android, no native module, no build flag.",
   "author": "Oliver Lindblad",
   "license": "MIT",
   "repository": {
@@ -9,46 +9,47 @@
     "url": "git+https://github.com/Hashtagsmile/react-native-shared-transitions.git",
     "directory": "packages/react-native-shared-transitions"
   },
-  "homepage": "https://github.com/Hashtagsmile/react-native-shared-transitions#readme",
+  "homepage": "https://github.com/Hashtagsmile/react-native-shared-transitions/tree/main/packages/react-native-shared-transitions#readme",
   "bugs": {
     "url": "https://github.com/Hashtagsmile/react-native-shared-transitions/issues"
   },
-  "main": "dist/index.js",
-  "module": "dist/index.mjs",
-  "types": "dist/index.d.ts",
-  "react-native": "dist/index.js",
+  "main": "./lib/module/index.js",
+  "module": "./lib/module/index.js",
+  "types": "./lib/typescript/src/index.d.ts",
+  "react-native": "./src/index.ts",
+  "source": "./src/index.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "react-native": "./dist/index.js",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.js",
-      "default": "./dist/index.js"
+      "source": "./src/index.ts",
+      "types": "./lib/typescript/src/index.d.ts",
+      "react-native": "./src/index.ts",
+      "default": "./lib/module/index.js"
     },
     "./expo-router": {
-      "types": "./dist/expo-router/index.d.ts",
-      "react-native": "./dist/expo-router/index.js",
-      "import": "./dist/expo-router/index.mjs",
-      "require": "./dist/expo-router/index.js",
-      "default": "./dist/expo-router/index.js"
+      "source": "./src/expo-router/index.ts",
+      "types": "./lib/typescript/src/expo-router/index.d.ts",
+      "react-native": "./src/expo-router/index.ts",
+      "default": "./lib/module/expo-router/index.js"
     },
     "./package.json": "./package.json"
   },
   "sideEffects": false,
   "files": [
-    "dist",
     "src",
-    "!src/**/__tests__/**",
+    "lib",
+    "!**/__tests__",
+    "!**/__fixtures__",
+    "!**/__mocks__",
+    "!**/.*",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
+    "build": "bob build",
+    "prepare": "bob build",
     "type-check": "tsc --noEmit",
     "lint": "eslint src --ext .ts,.tsx",
-    "clean": "rimraf dist",
-    "prepublishOnly": "rimraf dist && tsup",
+    "clean": "rimraf lib",
     "test": "jest --passWithNoTests"
   },
   "keywords": [
@@ -74,7 +75,8 @@
     "react-native": ">=0.70.0 <1",
     "react-native-gesture-handler": ">=2.0.0",
     "react-native-portalize": ">=1.0.0",
-    "react-native-reanimated": ">=3.6.0"
+    "react-native-reanimated": ">=3.6.0",
+    "react-native-screens": ">=3.29.0"
   },
   "peerDependenciesMeta": {
     "expo-router": {
@@ -93,13 +95,35 @@
     "jest": "^29.7.0",
     "react": "19.1.0",
     "react-native": "0.81.5",
+    "react-native-builder-bob": "^0.44.1",
     "react-native-gesture-handler": "~2.28.0",
     "react-native-portalize": "^1.0.7",
     "react-native-reanimated": "~4.1.1",
+    "react-native-screens": "~4.16.0",
     "react-native-worklets": "0.5.1",
     "react-test-renderer": "19.1.0",
     "rimraf": "^6.0.0",
-    "tsup": "^8.0.0",
     "typescript": "^5.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "react-native-builder-bob": {
+    "source": "src",
+    "output": "lib",
+    "targets": [
+      [
+        "module",
+        {
+          "esm": true
+        }
+      ],
+      [
+        "typescript",
+        {
+          "project": "tsconfig.build.json"
+        }
+      ]
+    ]
   }
 }

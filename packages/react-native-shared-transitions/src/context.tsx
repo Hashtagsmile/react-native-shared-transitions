@@ -1,8 +1,10 @@
 import React from 'react'
-import { AccessibilityInfo } from 'react-native'
+import { AccessibilityInfo, Platform, StyleSheet } from 'react-native'
 import { Host, Portal } from 'react-native-portalize'
-import {
+import { FullWindowOverlay } from 'react-native-screens'
+import Animated, {
   makeMutable,
+  useAnimatedRef,
   withSpring,
   withTiming,
   runOnJS,
@@ -45,6 +47,8 @@ export interface SharedTransitionController {
   completeDismiss: (id: string) => void
   dismiss: (id: string, onClose?: () => void) => void
   isActive: (id: string) => boolean
+  /** Phase of the latest transition for `id`, or null if there is none. */
+  getPhase: (id: string) => TransitionPhase | null
 }
 
 // The /expo-router entry is a separate bundle that includes its own copy of this
@@ -86,6 +90,9 @@ export function SharedTransitionProvider({
   const elementsRef = React.useRef<Map<string, Set<SharedElementHandle>>>(new Map())
   const keyRef = React.useRef(0)
   const reduceMotionRef = React.useRef(false)
+  // A marker at the overlay's top-left corner. Rects are measured relative to
+  // it, so they're in the overlay's coordinates whatever `measure` takes as zero.
+  const originRef = useAnimatedRef<Animated.View>()
 
   React.useEffect(() => {
     let mounted = true
@@ -139,9 +146,8 @@ export function SharedTransitionProvider({
         // Self-heal: if this element was part of a live transition, don't leave
         // the source card stuck hidden. Reveal it and drop the entry. This covers
         // the destination unmounting on back-navigation without an explicit dismiss.
-        // Skip transitions that are mid-dismiss — those pop the screen FIRST and
-        // then animate the clone over the previous screen, so we must NOT tear
-        // them down when the destination unmounts.
+        // Skip transitions that are mid-dismiss: the reverse morph finishes them
+        // and reveals the card itself.
         const related = transitionsRef.current.filter(
           (t) =>
             (t.source === handle || t.target === handle) && t.phase !== 'dismissing'
@@ -167,6 +173,11 @@ export function SharedTransitionProvider({
     []
   )
 
+  const getPhase = React.useCallback((id: string) => {
+    const t = [...transitionsRef.current].reverse().find((x) => x.id === id)
+    return t ? t.phase : null
+  }, [])
+
   const onOpened = React.useCallback((key: number) => {
     const t = transitionsRef.current.find((x) => x.key === key)
     if (!t) return
@@ -189,8 +200,13 @@ export function SharedTransitionProvider({
       sync([...transitionsRef.current])
       const progress = t.progress
       const key = t.key // capture primitives only — do NOT close over `t` in the worklet
+      const source = t.source
       // wait one frame so the OverlayHost renders the clone with both rects
       requestAnimationFrame(() => {
+        // Hide the real card only now, as the clone (drawn exactly over it) starts
+        // to move. Hiding it on tap left its slot empty until the clone rendered,
+        // 70–110 ms later behind the destination's mount: a visible blink.
+        if (transitionsRef.current.some((x) => x.key === key)) source.hidden.value = 1
         progress.value = withSpring(1, MORPH_SPRING, (finished) => {
           'worklet'
           if (finished) runOnJS(onOpened)(key)
@@ -230,11 +246,11 @@ export function SharedTransitionProvider({
         cloneOpacity: makeMutable(1),
         phase: 'pending',
       }
-      source.hidden.value = 1
+      // The card stays visible until the morph starts (see maybeStart).
       sync([...transitionsRef.current, t])
       devWarn(`… "${source.id}" pending created, measuring source…`)
 
-      source.measure().then((rect) => {
+      source.measure(originRef).then((rect) => {
         if (!rect) {
           devWarn(`⚠️ "${source.id}" source measure = NULL → will fall back`)
           return // will be reaped by the pending timeout
@@ -291,7 +307,7 @@ export function SharedTransitionProvider({
       devWarn(`✓ destination "${target.id}" claimed, measuring…`)
       target.hidden.value = 1
       t.target = target
-      target.measure().then((rect) => {
+      target.measure(originRef).then((rect) => {
         if (!rect) {
           devWarn(`⚠️ destination "${target.id}" measure = NULL → PLAIN NAVIGATION`)
           abort(t.key)
@@ -354,18 +370,56 @@ export function SharedTransitionProvider({
         onClose?.()
         return
       }
-      beginDismiss(id)
-      // Pop FIRST so the reverse morph plays over the previous screen (the feed),
-      // not over the detail's white background. beginDismiss set phase to
-      // 'dismissing', so the destination unmounting here won't tear the clone down.
-      onClose?.()
-      const progress = t.progress
-      progress.value = withSpring(0, MORPH_SPRING, (finished) => {
-        'worklet'
-        if (finished) runOnJS(completeDismiss)(id)
+      // Claimed at once, so a second back press while the hero is re-measured
+      // is swallowed (see useSharedElementDismiss) instead of starting another.
+      const wasOpen = t.phase === 'open'
+      t.phase = 'dismissing'
+      // The destination is presented see-through over the previous screen and its
+      // background fades out with `progress` (useSharedElementDismiss's
+      // backgroundStyle), so the previous screen emerges as the hero shrinks. Pop
+      // only at the end, when the destination is invisible: popping first made
+      // the navigator's own (zero-length) transition flash a blended frame.
+      const finish = () => {
+        completeDismiss(id)
+        onClose?.()
+      }
+      const run = () => {
+        if (!transitionsRef.current.includes(t)) return
+        if (t.target) t.target.hidden.value = 1
+        t.cloneOpacity.value = 1
+        t.progress.value = withSpring(0, MORPH_SPRING, (finished) => {
+          'worklet'
+          if (finished) runOnJS(finish)()
+        })
+      }
+      const target = t.target
+      if (!wasOpen || !target) {
+        run()
+        return
+      }
+      // The hero may have moved since it was measured: a detail read further
+      // down and then closed has scrolled it up, partly or wholly off-screen.
+      // Start the clone from where the hero is now, or it pops back to the top.
+      target.measure(originRef).then((rect) => {
+        const old = t.targetRect
+        const moved =
+          rect &&
+          (!old ||
+            Math.abs(rect.x - old.x) > 0.5 ||
+            Math.abs(rect.y - old.y) > 0.5 ||
+            Math.abs(rect.width - old.width) > 0.5 ||
+            Math.abs(rect.height - old.height) > 0.5)
+        if (!moved) {
+          run()
+          return
+        }
+        t.targetRect = rect
+        sync([...transitionsRef.current])
+        // Two frames: the clone re-renders at the new rect before it shows.
+        requestAnimationFrame(() => requestAnimationFrame(run))
       })
     },
-    [beginDismiss, completeDismiss]
+    [completeDismiss, sync, originRef]
   )
 
   const controller = React.useMemo<SharedTransitionController>(
@@ -380,6 +434,7 @@ export function SharedTransitionProvider({
       completeDismiss,
       dismiss,
       isActive,
+      getPhase,
     }),
     [
       register,
@@ -392,6 +447,7 @@ export function SharedTransitionProvider({
       completeDismiss,
       dismiss,
       isActive,
+      getPhase,
     ]
   )
 
@@ -400,7 +456,24 @@ export function SharedTransitionProvider({
       <Host>
         {children}
         <Portal>
-          <OverlayHost transitions={transitions} dimColor={dimColor} />
+          {/* The overlay's top-left corner, in the portal with the clones. */}
+          <Animated.View
+            ref={originRef}
+            collapsable={false}
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+          />
+          {transitions.length === 0 ? null : Platform.OS === 'ios' ? (
+            // On iOS the destination is a modal, which UIKit draws above the app's
+            // root view (and this portal with it). FullWindowOverlay is a window
+            // above everything, so the clone stays visible over the modal. Mounted
+            // only while a transition is live.
+            <FullWindowOverlay>
+              <OverlayHost transitions={transitions} dimColor={dimColor} />
+            </FullWindowOverlay>
+          ) : (
+            <OverlayHost transitions={transitions} dimColor={dimColor} />
+          )}
           {debug ? <DebugHud /> : null}
         </Portal>
       </Host>

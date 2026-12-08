@@ -31,7 +31,7 @@ npm.
 │       │   ├── useSharedTransition.ts      # Hooks (imperative API + swipe-to-dismiss)
 │       │   ├── internal/                   # Overlay host, measuring
 │       │   └── expo-router/                # <Link.Zoom> adapter
-│       └── tsup.config.ts                  # ESM + CJS + d.ts build
+│       └── lib/                            # Built by react-native-builder-bob (ESM + types), not committed
 ├── apps/
 │   └── expo-shared-transitions-example/    # Expo Router example (feed → detail → deeper)
 └── .github/workflows/                      # CI
@@ -40,17 +40,23 @@ npm.
 ## Develop
 
 ```sh
-npm install            # install the workspace
-npm run build          # build the library (tsup)
+npm install            # install the workspace; also builds the library (its `prepare` script)
+npm run build          # build the library (react-native-builder-bob: ESM + types)
 npm run type-check
 npm run test
-npm run example        # run the Expo example (build the library first, or use example-clean)
+npm run check:package  # what `npm publish` would ship
+npm run example        # run the Expo example
 npm run example:ios
 npm run example:android
 ```
 
-The example links the library via `file:` and imports the built `dist`, so run `npm run build`
-(or `npm run example-clean`) after changing library source.
+Requires Node 22.22.2+ or 24.15+ (react-native-builder-bob).
+
+The example links the library via `file:`. On iOS and Android it runs the library's TypeScript source
+(the package's `react-native` entry), so changes in `src` hot-reload without a rebuild. The web build
+and the example's TypeScript read the built `lib`, as an app installing the package would: run
+`npm run build` (or `npm run example-clean`) after changing the library when you work on web or the
+public types. builder-bob has no watch mode.
 
 ## License
 

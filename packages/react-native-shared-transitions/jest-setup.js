@@ -28,23 +28,17 @@ jest.mock('react-native-reanimated', () => {
         return {}
       }
     },
+    // A handler object Animated.ScrollView would take as onScroll; never called here.
+    useAnimatedScrollHandler: () => ({}),
+    makeMutable: (v) => makeSV(v),
     useAnimatedRef: () => React.useRef(null),
-    // On the UI thread this reads a live layout; off it there is nothing to
-    // measure, so hand back a fixed frame that keeps the interpolation maths
-    // exercised rather than short-circuited.
-    measure: () => ({
-      x: 0,
-      y: 0,
-      width: 100,
-      height: 100,
-      pageX: 0,
-      pageY: 0,
-    }),
+    // No UI thread under Jest: measure() finds nothing, so the library falls
+    // back to measuring from JS; runOnUI runs the worklet synchronously.
+    measure: () => null,
     runOnUI:
       (fn) =>
       (...args) =>
         fn(...args),
-    makeMutable: (v) => makeSV(v),
     withTiming: (to) => to,
     withSpring: (to) => to,
     runOnJS:
