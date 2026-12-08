@@ -1,4 +1,5 @@
 import * as React from 'react'
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import { Gesture } from 'react-native-gesture-handler'
 import {
   useAnimatedStyle,
@@ -58,11 +59,22 @@ export interface UseSharedElementDismissOptions {
  * it, and it emerges as the hero shrinks back.
  *
  * When the hero is inside a scroll view, also wrap that scroll view in a
- * `GestureDetector` with `scrollGesture`, and make it an `Animated.ScrollView`
- * with `onScroll={scrollHandler}` and `bounces={false}`. A downward drag on the
+ * `GestureDetector` with `scrollGesture`, turn off its bouncing, and report its
+ * scroll position with one of the two handlers below. A downward drag on the
  * hero then dismisses when the content is scrolled to the top, and scrolls it
  * otherwise; without them, the scroll view can take a slow downward drag
- * before the hero does.
+ * before the hero does, and with no scroll position the hero assumes the
+ * content is always at the top.
+ *
+ * - `scrollHandler`, for a Reanimated `Animated.ScrollView`:
+ *   `onScroll={scrollHandler}`. It is a Reanimated event handler, not a
+ *   function, so it works only as the `onScroll` prop of a Reanimated animated
+ *   component.
+ * - `onScroll`, a plain function, for FlashList, FlatList, SectionList and other
+ *   lists that own their scroll view's `onScroll`: pass it as the list's
+ *   `onScroll` (with `scrollEventThrottle={16}` where the list takes one), or
+ *   call it from your own handler. Passing `scrollHandler` there throws
+ *   "undefined is not a function" on every scroll event.
  *
  * On Android, call `handleBackPress` from a `BackHandler` listener that is
  * registered only while this screen is focused, so the back button plays the
@@ -107,13 +119,21 @@ export function useSharedElementDismiss(
   // Where the current touch went down, and whether the pan has already taken it
   // or let it go: the decision is made once per touch.
   const touchStart = useSharedValue({ x: 0, y: 0, decided: false })
-  // How far a surrounding scroll view is scrolled, fed by `scrollHandler`.
+  // How far a surrounding scroll view is scrolled, fed by `scrollHandler` (on
+  // the UI thread, for a Reanimated scroll view) or by `onScroll` (from JS, for
+  // a list that calls its `onScroll` as a function).
   const scrollY = useSharedValue(0)
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (e) => {
       scrollY.value = e.contentOffset.y
     },
   })
+  const onScroll = React.useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      scrollY.value = e.nativeEvent.contentOffset.y
+    },
+    [scrollY]
+  )
 
   const { gesture, scrollGesture } = React.useMemo(() => {
     // A scroll view's native pan starts at ~10 pt, before an activeOffsetY(12)
@@ -203,5 +223,13 @@ export function useSharedElementDismiss(
     opacity: progress ? progress.value : 1,
   }))
 
-  return { gesture, scrollGesture, scrollHandler, contentStyle, backgroundStyle, handleBackPress }
+  return {
+    gesture,
+    scrollGesture,
+    scrollHandler,
+    onScroll,
+    contentStyle,
+    backgroundStyle,
+    handleBackPress,
+  }
 }

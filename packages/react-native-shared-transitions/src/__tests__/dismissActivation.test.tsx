@@ -48,6 +48,23 @@ describe('useSharedElementDismiss', () => {
     expect(result!.contentStyle).toEqual({ opacity: 1 })
   })
 
+  it('returns a plain scroll function for lists that call onScroll themselves', () => {
+    let result: ReturnType<typeof useSharedElementDismiss> | null = null
+    function Probe() {
+      result = useSharedElementDismiss('pin-1')
+      return null
+    }
+    render(
+      <SharedTransitionProvider>
+        <Probe />
+      </SharedTransitionProvider>
+    )
+    // FlashList and FlatList call `onScroll(event)` from JS.
+    expect(typeof result!.onScroll).toBe('function')
+    const event = { nativeEvent: { contentOffset: { x: 0, y: 40 } } }
+    expect(() => result!.onScroll(event as never)).not.toThrow()
+  })
+
   it('leaves a back press alone when no morph is open', () => {
     const onClose = jest.fn()
     let withClose: ReturnType<typeof useSharedElementDismiss> | null = null
