@@ -15,7 +15,11 @@ import { OverlayHost } from './internal/OverlayHost'
 import { DebugHud } from './internal/DebugHud'
 import { logEvent, fmtRect } from './internal/debug'
 
-export type TransitionPhase = 'pending' | 'opening' | 'open' | 'dismissing'
+/**
+ * `closed`: the reverse morph has landed and the clone is fading out over the
+ * revealed card (see completeDismiss); the transition is removed when it ends.
+ */
+export type TransitionPhase = 'pending' | 'opening' | 'open' | 'dismissing' | 'closed'
 
 /** One live transition. Rects/nodes are plain values; only `progress`/`cloneOpacity` animate. */
 export interface Transition {
@@ -33,6 +37,8 @@ export interface Transition {
   progress: SharedValue<number>
   cloneOpacity: SharedValue<number>
   phase: TransitionPhase
+  /** Waiting for a destination that isn't `ready`: not yet, under way, or given up on. */
+  readyWait: 'idle' | 'waiting' | 'over'
 }
 
 /** Internal controller shared through context. */
@@ -51,6 +57,8 @@ export interface SharedTransitionController {
   getPhase: (id: string) => TransitionPhase | null
   /** Logs an engine event, only when the provider's `debug` prop is on. */
   log: (message: string) => void
+  /** An element's `enabled` or `ready` prop changed. */
+  elementChanged: (handle: SharedElementHandle) => void
 }
 
 // The /expo-router entry is a separate bundle that includes its own copy of this
@@ -66,6 +74,15 @@ export const SharedTransitionContext: React.Context<SharedTransitionController |
     React.createContext<SharedTransitionController | null>(null))
 
 const PENDING_TIMEOUT_MS = 800
+// How long the clone cross-fades into the real element once a morph lands, at
+// either end: any difference between the clone and the element blends instead
+// of popping.
+const HANDOFF_MS = 140
+// The longest a morph waits for a destination that isn't `ready`.
+const READY_TIMEOUT_MS = 250
+
+const isEnabled = (h: SharedElementHandle) => h.isEnabled?.() ?? true
+const isReady = (h: SharedElementHandle) => h.isReady?.() ?? true
 // Snappy, organic decel with no overshoot — reads like the native Pinterest zoom.
 const MORPH_SPRING = {
   damping: 30,
@@ -156,11 +173,13 @@ export function SharedTransitionProvider({
         // Self-heal: if this element was part of a live transition, don't leave
         // the source card stuck hidden. Reveal it and drop the entry. This covers
         // the destination unmounting on back-navigation without an explicit dismiss.
-        // Skip transitions that are mid-dismiss: the reverse morph finishes them
-        // and reveals the card itself.
+        // Skip transitions that are mid-dismiss or closing: the reverse morph and
+        // the handoff after it finish them and reveal the card themselves.
         const related = transitionsRef.current.filter(
           (t) =>
-            (t.source === handle || t.target === handle) && t.phase !== 'dismissing'
+            (t.source === handle || t.target === handle) &&
+            t.phase !== 'dismissing' &&
+            t.phase !== 'closed'
         )
         related.forEach((t) => {
           t.source.hidden.value = 0
@@ -193,16 +212,33 @@ export function SharedTransitionProvider({
     if (!t) return
     t.phase = 'open'
     if (t.target) t.target.hidden.value = 0
-    // Fade the clone + backdrop out (rather than snapping) so the dim eases away.
-    t.cloneOpacity.value = withTiming(0, { duration: 140 })
+    // The real hero shows under the clone, which then fades out over it (and the
+    // backdrop with it) rather than snapping away.
+    t.cloneOpacity.value = withTiming(0, { duration: HANDOFF_MS })
     log(`✅ "${t.id}" MORPH COMPLETE — the transition WORKED.`)
   }, [])
 
   // Start the morph once BOTH endpoints are measured. Called after each async measure.
   const maybeStart = React.useCallback(
     (t: Transition) => {
-      if (t.phase !== 'pending' || !t.sourceRect || !t.targetRect) return
+      if (t.phase !== 'pending' || !t.sourceRect || !t.targetRect || !t.target) return
+      // A destination marked not `ready` (its image still loading, say) holds the
+      // morph back, but never for longer than READY_TIMEOUT_MS.
+      if (!isReady(t.target) && t.readyWait !== 'over') {
+        if (t.readyWait === 'idle') {
+          t.readyWait = 'waiting'
+          log(`… "${t.id}" waiting for the destination to be ready`)
+          setTimeout(() => {
+            t.readyWait = 'over'
+            if (transitionsRef.current.includes(t)) maybeStart(t)
+          }, READY_TIMEOUT_MS)
+        }
+        return
+      }
       t.phase = 'opening'
+      // The destination's children as they are now, which may have changed
+      // since it was measured.
+      t.targetNode = t.target.getNode()
       log(
         `▶ morph "${t.id}" ANIMATING: ${fmtRect(t.sourceRect)} → ${fmtRect(t.targetRect)} ` +
           `(no animation after this = overlay occluded)`
@@ -232,11 +268,14 @@ export function SharedTransitionProvider({
         log(`⚠️ "${source.id}" reduce-motion ON → PLAIN NAVIGATION (no morph)`)
         return
       }
-      // one transition per source at a time
-      if (transitionsRef.current.some((t) => t.source === source)) {
+      // One transition per source at a time. One that only has its closing
+      // fade left (the card was tapped again within it) gives way.
+      const existing = transitionsRef.current.find((t) => t.source === source)
+      if (existing && existing.phase !== 'closed') {
         log(`⚠️ "${source.id}" already transitioning → skipped`)
         return
       }
+      if (existing) removeTransition(existing.key)
       const config = { ...source.getConfig(), ...override }
       // Create the pending entry SYNCHRONOUSLY so the destination (which mounts
       // right after navigation) can always find it. Rects are filled in async.
@@ -255,6 +294,7 @@ export function SharedTransitionProvider({
         progress: makeMutable(0),
         cloneOpacity: makeMutable(1),
         phase: 'pending',
+        readyWait: 'idle',
       }
       // The card stays visible until the morph starts (see maybeStart).
       sync([...transitionsRef.current, t])
@@ -286,27 +326,40 @@ export function SharedTransitionProvider({
         }
       }, PENDING_TIMEOUT_MS)
     },
-    [sync, abort, maybeStart]
+    [sync, abort, maybeStart, removeTransition]
+  )
+
+  // The most recently registered enabled element with this id, but none of
+  // `exclude`: the one on screen now.
+  const latestEnabled = React.useCallback(
+    (id: string, exclude: SharedElementHandle[] = []) => {
+      const candidates = Array.from(elementsRef.current.get(id) ?? []).filter(
+        (h) => isEnabled(h) && !exclude.includes(h)
+      )
+      return candidates[candidates.length - 1] ?? null
+    },
+    []
   )
 
   const begin = React.useCallback(
     (id: string, config?: SharedTransitionConfig) => {
       log(`begin("${id}") called`)
-      const set = elementsRef.current.get(id)
-      if (!set || set.size === 0) {
-        log(`⚠️ begin("${id}") — NO source registered → PLAIN NAVIGATION`)
+      const source = latestEnabled(id)
+      if (!source) {
+        log(`⚠️ begin("${id}") — NO enabled source registered → PLAIN NAVIGATION`)
         return
       }
-      log(`✓ source "${id}" found (${set.size} registered)`)
-      // the source currently on screen is the most recently registered handle
-      const source = Array.from(set)[set.size - 1]
+      log(`✓ source "${id}" found`)
       beginFromHandle(source, config)
     },
-    [beginFromHandle]
+    [beginFromHandle, latestEnabled]
   )
 
   const claimTarget = React.useCallback(
     (target: SharedElementHandle) => {
+      // Of several elements sharing an id (a carousel's slides), only an enabled
+      // one is the destination.
+      if (!isEnabled(target)) return
       const t = transitionsRef.current.find(
         (x) => x.id === target.id && x.phase === 'pending' && x.source !== target
       )
@@ -318,6 +371,8 @@ export function SharedTransitionProvider({
       target.hidden.value = 1
       t.target = target
       target.measure(originRef).then((rect) => {
+        // Another element took over as the destination meanwhile.
+        if (t.target !== target || !transitionsRef.current.includes(t)) return
         if (!rect) {
           log(`⚠️ destination "${target.id}" measure = NULL → PLAIN NAVIGATION`)
           abort(t.key)
@@ -334,20 +389,95 @@ export function SharedTransitionProvider({
     [sync, abort, maybeStart]
   )
 
+  // Hands the destination over to `next`: a destination that changes while the
+  // detail is open, such as a hero carousel's current slide. `next` takes on
+  // the current one's hidden state (hidden while the clone stands in for it,
+  // visible otherwise) and the old one shows again, so the swap never flickers.
+  const switchTarget = React.useCallback(
+    (t: Transition, next: SharedElementHandle) => {
+      const prev = t.target
+      next.hidden.value = prev ? prev.hidden.value : 0
+      if (prev) prev.hidden.value = 0
+      log(`↔ "${t.id}" destination handed over (${t.phase}, hidden=${next.hidden.value})`)
+      t.target = next
+      t.targetNode = next.getNode()
+      t.radiusTo = next.getBorderRadius()
+      // Not started yet: wait for the new destination's own rect.
+      if (t.phase === 'pending') t.targetRect = null
+      sync([...transitionsRef.current])
+      next.measure(originRef).then((rect) => {
+        if (!rect || t.target !== next || !transitionsRef.current.includes(t)) return
+        t.targetRect = rect
+        sync([...transitionsRef.current])
+        maybeStart(t)
+      })
+    },
+    [sync, maybeStart, originRef]
+  )
+
+  const elementChanged = React.useCallback(
+    (handle: SharedElementHandle) => {
+      transitionsRef.current
+        .filter((t) => t.id === handle.id && t.source !== handle && t.phase !== 'closed')
+        .forEach((t) => {
+          if (isEnabled(handle)) {
+            if (!t.target) claimTarget(handle)
+            else if (t.target !== handle) switchTarget(t, handle)
+            // Its `ready` may have turned true.
+            else maybeStart(t)
+          } else if (t.target === handle) {
+            const next = latestEnabled(handle.id, [t.source, handle])
+            if (next) switchTarget(t, next)
+          }
+        })
+    },
+    [claimTarget, switchTarget, maybeStart, latestEnabled]
+  )
+
   const getProgress = React.useCallback((id: string) => {
     const t = [...transitionsRef.current].reverse().find((x) => x.id === id)
     return t ? t.progress : null
   }, [])
 
-  const beginDismiss = React.useCallback((id: string) => {
-    const t = [...transitionsRef.current]
-      .reverse()
-      .find((x) => x.id === id && (x.phase === 'open' || x.phase === 'opening'))
-    if (!t) return
-    t.phase = 'dismissing'
-    if (t.target) t.target.hidden.value = 1
-    t.cloneOpacity.value = 1
-  }, [])
+  // At the start of a dismiss, the clone must show the destination as it is
+  // now, not as it was on open: the element enabled now (a carousel may have
+  // moved on), with its current children, where it is now (a scrolled detail
+  // has moved it). The card's own content may have changed too. Resolves once
+  // the rect is fresh.
+  const refreshForDismiss = React.useCallback(
+    (t: Transition) => {
+      const target = t.target
+      t.sourceNode = t.source.getNode()
+      if (target) {
+        t.targetNode = target.getNode()
+        t.radiusTo = target.getBorderRadius()
+      }
+      sync([...transitionsRef.current])
+      if (!target) return Promise.resolve()
+      return target.measure(originRef).then((rect) => {
+        if (!rect || t.target !== target || !transitionsRef.current.includes(t)) return
+        t.targetRect = rect
+        sync([...transitionsRef.current])
+      })
+    },
+    [sync, originRef]
+  )
+
+  const beginDismiss = React.useCallback(
+    (id: string) => {
+      const t = [...transitionsRef.current]
+        .reverse()
+        .find((x) => x.id === id && (x.phase === 'open' || x.phase === 'opening'))
+      if (!t) return
+      t.phase = 'dismissing'
+      if (t.target) t.target.hidden.value = 1
+      t.cloneOpacity.value = 1
+      // The finger is already moving, so the clone shows at once and takes the
+      // fresh rect as soon as it is measured.
+      void refreshForDismiss(t)
+    },
+    [refreshForDismiss]
+  )
 
   const cancelDismiss = React.useCallback((id: string) => {
     const t = [...transitionsRef.current]
@@ -355,8 +485,9 @@ export function SharedTransitionProvider({
       .find((x) => x.id === id && x.phase === 'dismissing')
     if (!t) return
     t.phase = 'open'
+    // Back on the hero: show it under the clone, then fade the clone out.
     if (t.target) t.target.hidden.value = 0
-    t.cloneOpacity.value = 0
+    t.cloneOpacity.value = withTiming(0, { duration: HANDOFF_MS })
   }, [])
 
   const completeDismiss = React.useCallback(
@@ -365,8 +496,16 @@ export function SharedTransitionProvider({
         .reverse()
         .find((x) => x.id === id && x.phase === 'dismissing')
       if (!t) return
+      // Hand off to the card: show it under the clone, which by now draws the
+      // card's own content, then fade the clone out over it instead of cutting,
+      // so any difference between the two blends. Removed when the fade ends.
+      t.phase = 'closed'
       t.source.hidden.value = 0
-      removeTransition(t.key)
+      const key = t.key
+      t.cloneOpacity.value = withTiming(0, { duration: HANDOFF_MS }, () => {
+        'worklet'
+        runOnJS(removeTransition)(key)
+      })
     },
     [removeTransition]
   )
@@ -402,34 +541,18 @@ export function SharedTransitionProvider({
           if (finished) runOnJS(finish)()
         })
       }
-      const target = t.target
-      if (!wasOpen || !target) {
+      if (!wasOpen || !t.target) {
         run()
         return
       }
-      // The hero may have moved since it was measured: a detail read further
-      // down and then closed has scrolled it up, partly or wholly off-screen.
-      // Start the clone from where the hero is now, or it pops back to the top.
-      target.measure(originRef).then((rect) => {
-        const old = t.targetRect
-        const moved =
-          rect &&
-          (!old ||
-            Math.abs(rect.x - old.x) > 0.5 ||
-            Math.abs(rect.y - old.y) > 0.5 ||
-            Math.abs(rect.width - old.width) > 0.5 ||
-            Math.abs(rect.height - old.height) > 0.5)
-        if (!moved) {
-          run()
-          return
-        }
-        t.targetRect = rect
-        sync([...transitionsRef.current])
-        // Two frames: the clone re-renders at the new rect before it shows.
+      // Start the clone from the destination as it is now (a scrolled detail
+      // has moved the hero; a carousel may show another slide), two frames
+      // later, so it has re-rendered with the fresh rect and content first.
+      void refreshForDismiss(t).then(() =>
         requestAnimationFrame(() => requestAnimationFrame(run))
-      })
+      )
     },
-    [completeDismiss, sync, originRef]
+    [completeDismiss, refreshForDismiss]
   )
 
   const controller = React.useMemo<SharedTransitionController>(
@@ -446,6 +569,7 @@ export function SharedTransitionProvider({
       isActive,
       getPhase,
       log,
+      elementChanged,
     }),
     [
       register,
@@ -460,6 +584,7 @@ export function SharedTransitionProvider({
       isActive,
       getPhase,
       log,
+      elementChanged,
     ]
   )
 

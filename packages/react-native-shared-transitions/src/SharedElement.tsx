@@ -20,6 +20,18 @@ export interface SharedElementProps {
   type?: SharedTransitionType
   /** Open/close morph duration (ms), declared on the source. Default 320. */
   duration?: number
+  /**
+   * Whether this element takes part in transitions. Default true. Several elements can share an
+   * `id`, such as the slides of a hero carousel: only an enabled one is the source or the
+   * destination. Set `enabled={index === activeIndex}` and the destination follows the carousel,
+   * so a dismiss shrinks the slide on screen back into the card.
+   */
+  enabled?: boolean
+  /**
+   * On a destination: whether its content is ready to show, such as its image having loaded.
+   * While false, the morph waits for it, for at most 250 ms. Default true.
+   */
+  ready?: boolean
 }
 
 /**
@@ -35,6 +47,8 @@ export function SharedElement({
   borderRadius = 0,
   type,
   duration,
+  enabled = true,
+  ready = true,
 }: SharedElementProps) {
   const controller = useSharedTransitionController()
   const aref = useAnimatedRef<Animated.View>()
@@ -47,6 +61,10 @@ export function SharedElement({
   radiusRef.current = borderRadius
   const configRef = React.useRef({ type, duration })
   configRef.current = { type, duration }
+  const enabledRef = React.useRef(enabled)
+  enabledRef.current = enabled
+  const readyRef = React.useRef(ready)
+  readyRef.current = ready
 
   const handle = React.useRef<SharedElementHandle>({
     id,
@@ -55,6 +73,8 @@ export function SharedElement({
     getBorderRadius: () => radiusRef.current,
     getConfig: () => ({ type: configRef.current.type, duration: configRef.current.duration }),
     hidden,
+    isEnabled: () => enabledRef.current,
+    isReady: () => readyRef.current,
   }).current
 
   // Register / unregister with the provider.
@@ -72,12 +92,21 @@ export function SharedElement({
     }
     const pending = controller.hasPending(id)
     controller.log(`SharedElement "${id}" mounted (pending=${pending})`)
-    if (pending) {
-      hidden.value = 1
-      void controller.claimTarget(handle)
-    }
+    // Claiming hides it at once (no double vision), if it is enabled.
+    if (pending) controller.claimTarget(handle)
     // Intentionally run once on mount to catch an in-flight transition.
   }, [])
+
+  // Turning `enabled` on or off hands the destination over (a carousel moving to
+  // another slide); `ready` turning true lets a waiting morph start.
+  const changedOnce = React.useRef(false)
+  React.useEffect(() => {
+    if (!changedOnce.current) {
+      changedOnce.current = true
+      return
+    }
+    controller?.elementChanged(handle)
+  }, [enabled, ready])
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: hidden.value ? 0 : 1,

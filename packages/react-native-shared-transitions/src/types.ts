@@ -41,6 +41,10 @@ export interface SharedElementHandle {
   getConfig: () => SharedTransitionConfig
   /** 0 = visible, 1 = hidden. Toggled while the overlay clone stands in for it. */
   hidden: SharedValue<number>
+  /** Whether it takes part in transitions now (its `enabled` prop). Absent means yes. */
+  isEnabled?: () => boolean
+  /** Whether a destination's content is ready for the morph (its `ready` prop). Absent means yes. */
+  isReady?: () => boolean
 }
 
 /** Imperative controller returned by {@link useSharedTransition}. */

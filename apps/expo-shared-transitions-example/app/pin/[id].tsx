@@ -1,4 +1,5 @@
-import { View, Text, Image, Pressable, Dimensions, StyleSheet } from 'react-native'
+import { useState } from 'react'
+import { View, Text, Image, Pressable, Dimensions, ScrollView, StyleSheet } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -28,12 +29,22 @@ export default function PinDetail() {
   const { dismiss } = useSharedTransition()
   const related = relatedTo(id)
   const close = () => dismiss(sharedId, () => router.back())
+  // A hero carousel: the pin's photo, then two more. Every slide is a shared
+  // element with the pin's id, and only the one on screen is enabled, so a
+  // dismiss shrinks the photo you're looking at back into the card.
+  const [active, setActive] = useState(0)
 
   if (!pin) return null
 
   // Match the hero's aspect ratio to the source card (1 : pin.ratio) so the image
   // scales UNIFORMLY during the morph instead of re-cropping (which reads as a shift).
   const heroH = Math.min(Math.round(width * pin.ratio), HERO_MAX)
+  // The extra photos use the same URLs as their "More like this" cards below,
+  // so they come from the image cache.
+  const photos = [
+    imageUri(pin.seed, width, heroH),
+    ...related.slice(0, 2).map((p) => imageUri(p.seed, COL, Math.round(COL * p.ratio))),
+  ]
 
   return (
     <View style={styles.screen}>
@@ -55,13 +66,35 @@ export default function PinDetail() {
             {/* Hero — the shared element + swipe-to-dismiss */}
             <GestureDetector gesture={gesture}>
               <View style={[styles.heroWrap, { height: heroH }]}>
-                <SharedElement id={sharedId} borderRadius={0} style={[styles.heroShared, { height: heroH }]}>
-                  <Image
-                    source={{ uri: imageUri(pin.seed, width, heroH) }}
-                    style={styles.fill}
-                    resizeMode="cover"
-                  />
-                </SharedElement>
+                <ScrollView
+                  horizontal
+                  pagingEnabled
+                  showsHorizontalScrollIndicator={false}
+                  onMomentumScrollEnd={(e) =>
+                    setActive(Math.round(e.nativeEvent.contentOffset.x / width))
+                  }
+                >
+                  {photos.map((uri, i) => (
+                    <SharedElement
+                      key={uri}
+                      id={sharedId}
+                      enabled={i === active}
+                      borderRadius={0}
+                      style={[styles.heroShared, { height: heroH }]}
+                    >
+                      <Image
+                        source={{ uri }}
+                        style={styles.fill}
+                        resizeMode="cover"
+                      />
+                    </SharedElement>
+                  ))}
+                </ScrollView>
+                <View pointerEvents="none" style={styles.dots}>
+                  {photos.map((uri, i) => (
+                    <View key={uri} style={[styles.dot, i === active && styles.dotActive]} />
+                  ))}
+                </View>
               </View>
             </GestureDetector>
 
@@ -154,6 +187,17 @@ const styles = StyleSheet.create({
   // No placeholder color: it would fade in as a grey box around the growing card.
   heroWrap: { width },
   heroShared: { width, overflow: 'hidden' },
+  dots: {
+    position: 'absolute',
+    bottom: 12,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.5)' },
+  dotActive: { backgroundColor: '#fff' },
   body: { paddingHorizontal: 16, paddingTop: 14 },
   actions: {
     flexDirection: 'row',

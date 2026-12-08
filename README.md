@@ -8,6 +8,10 @@ Pinterest-style **shared-element transitions** for React Native & Expo Router â€
 the detail screen's hero and shrinks back on swipe-down, **identically on iOS and Android**, with no
 native module and no experimental build flag.
 
+| Open, then swipe to close | Close on any photo of a carousel | Go deeper, then back out | The same on Android |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/media/open-close.gif" width="180" alt="A card grows into its detail screen, and shrinks back when swiped down" /> | <img src="docs/media/carousel.gif" width="180" alt="Closing a carousel on another photo: it shrinks back into the card" /> | <img src="docs/media/going-deeper.gif" width="180" alt="Opening a related card from the detail, then closing each back into its card" /> | <img src="docs/media/android.gif" width="180" alt="The carousel close on Android, with the back button" /> |
+
 **Why it exists:** the "tap a pin, it grows into the detail" transition is well-served on iOS 18+
 (Expo Router's `Link.AppleZoom`) but that's iOS-only; Reanimated's shared transitions are
 experimental and behind a flag; and the classic `react-native-shared-element` is unmaintained with no

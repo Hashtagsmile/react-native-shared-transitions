@@ -4,10 +4,18 @@
 [![CI](https://github.com/Hashtagsmile/react-native-shared-transitions/actions/workflows/ci.yml/badge.svg)](https://github.com/Hashtagsmile/react-native-shared-transitions/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/Hashtagsmile/react-native-shared-transitions/blob/main/LICENSE)
 
-Pinterest-style shared-element transitions for React Native, with adapters for Expo Router and React
-Navigation. Tap a card and it grows
-into the detail screen's hero; swipe the hero down and it shrinks back into the card. The transition
-looks the same on iOS and Android, with no native module and no experimental flag.
+**Want Pinterest's smooth tap-to-expand morph in your React Native app? This is the package.**
+
+Tap a card and it grows into the detail screen. Swipe down and it shrinks back into the card it came
+from, following your finger. Flick through a photo carousel and close on any photo: it lands back in
+the card. It looks the same on **iOS and Android**, runs on the New Architecture with no native code
+of its own, and plugs into **Expo Router** and **React Navigation**.
+
+| Open, then swipe to close | Close on any photo of a carousel |
+| :---: | :---: |
+| <img src="https://raw.githubusercontent.com/Hashtagsmile/react-native-shared-transitions/main/docs/media/open-close.gif" width="240" alt="A card grows into its detail screen, and shrinks back into the feed when swiped down" /> | <img src="https://raw.githubusercontent.com/Hashtagsmile/react-native-shared-transitions/main/docs/media/carousel.gif" width="240" alt="Swiping through photos on the detail screen, then closing: the photo on screen shrinks back into the card" /> |
+| **Go deeper, then back out** | **The same on Android** |
+| <img src="https://raw.githubusercontent.com/Hashtagsmile/react-native-shared-transitions/main/docs/media/going-deeper.gif" width="240" alt="Opening a related card from the detail screen, then closing each detail back into its card" /> | <img src="https://raw.githubusercontent.com/Hashtagsmile/react-native-shared-transitions/main/docs/media/android.gif" width="240" alt="The carousel close on Android, with the hardware back button" /> |
 
 ```tsx
 <Link.Zoom href={`/pin/${pin.id}`} id={`pin-${pin.id}`} borderRadius={16} style={styles.card}>
@@ -25,6 +33,11 @@ looks the same on iOS and Android, with no native module and no experimental fla
 - **Android back button** plays the reverse morph too.
 - **Chains.** Cards on a detail screen open further details, and each one closes back into the card
   it came from.
+- **Carousels.** Several elements can share an id: mark the slide on screen `enabled`, and closing
+  shrinks that photo back into the card, blending into the card's own image as it lands.
+- **No flicker.** The morph cross-fades from the card's content to the hero's and hands over to the
+  real screen with a short fade, so differences blend instead of popping. A hero can hold the morph
+  back until its image has loaded.
 - **Expo Router, React Navigation or any navigator.** Each has an adapter that navigates and goes
   back for you; for anything else there's a small imperative API.
 - **Safe fallback.** With no matching hero on the next screen, or with Reduce Motion on, it's a
@@ -228,10 +241,77 @@ const renderScrollComponent = React.useMemo(
 />
 ```
 
+### A hero carousel
+
+Wrap every slide in a `SharedElement` with the hero's `id`, and enable only the one on screen. The
+destination follows the carousel: closing shrinks the photo you're looking at back into the card.
+There's no carousel component to adopt; this works with the one you have.
+
+```tsx
+const [active, setActive] = React.useState(0)
+
+<ScrollView
+  horizontal
+  pagingEnabled
+  onMomentumScrollEnd={(e) => setActive(Math.round(e.nativeEvent.contentOffset.x / width))}
+>
+  {photos.map((photo, i) => (
+    <SharedElement key={photo.id} id={`pin-${id}`} enabled={i === active} style={{ width, height: 480 }}>
+      <Image source={{ uri: photo.uri }} style={{ width: '100%', height: '100%' }} />
+    </SharedElement>
+  ))}
+</ScrollView>
+```
+
+With a horizontal FlashList or FlatList, pass `extraData={active}` so the slides re-render when it
+changes:
+
+```tsx
+<FlashList
+  horizontal
+  pagingEnabled
+  data={photos}
+  extraData={active}
+  onMomentumScrollEnd={(e) => setActive(Math.round(e.nativeEvent.contentOffset.x / width))}
+  renderItem={({ item, index }) => (
+    <SharedElement id={`pin-${id}`} enabled={index === active} style={{ width, height: 480 }}>
+      <Image source={{ uri: item.uri }} style={{ width: '100%', height: '100%' }} />
+    </SharedElement>
+  )}
+/>
+```
+
+The card can show a different photo from the one you close on: the clone blends into the card's own
+image as it lands. If the card can show that photo too (say, its own preview scrolls to it), the
+landing is seamless.
+
+### Waiting for the hero's image
+
+If the hero's image may not have loaded when the detail opens, pass `ready`. The morph waits for it,
+for at most 250 ms, so the card doesn't grow into an empty box:
+
+```tsx
+const [loaded, setLoaded] = React.useState(false)
+
+<SharedElement id={`pin-${id}`} ready={loaded} style={{ width, height: 480 }}>
+  <Image source={{ uri }} onLoad={() => setLoaded(true)} style={{ width: '100%', height: '100%' }} />
+</SharedElement>
+```
+
+Leave it out when the image is already cached, as it is when the card showed the same one.
+
 ### Going deeper
 
 Put `Link.Zoom` cards on the detail screen, such as a "More like this" grid, to open further detail
 screens. Each one closes back into the card it was opened from.
+
+### For a clean morph
+
+Render the same image with the same framing on the card and the hero: the same `uri`, both filling
+their box (`resizeMode="cover"`, `width` and `height` of `'100%'`), and the hero with the card's
+aspect ratio, so the image scales evenly instead of being cropped differently. The clone cross-fades
+from the card's content to the hero's, so a difference blends rather than pops, but matching content
+makes the morph invisible.
 
 ## With React Navigation
 
@@ -351,6 +431,8 @@ fill it (`width` and `height` of `'100%'`).
 | `borderRadius` | `number` | `0` | The corner radius the morph animates from and to. |
 | `duration` | `number` | `320` | The morph's length in milliseconds. Set it on the card. |
 | `type` | `'containerTransform' \| 'zoom'` | `'containerTransform'` | Set it on the card. Both look the same for now. |
+| `enabled` | `boolean` | `true` | Whether it takes part in transitions. Of several elements with the same `id`, such as a carousel's slides, only an enabled one is the card or the hero. |
+| `ready` | `boolean` | `true` | On a hero: whether its content is ready, such as its image having loaded. While `false`, the morph waits, for at most 250 ms. |
 
 ### `<Link.Zoom>` and `<LinkZoom>`
 
