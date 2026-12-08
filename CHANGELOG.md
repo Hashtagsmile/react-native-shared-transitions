@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-08
+
+First release.
+
 ### Added
 - Initial v0.1 engine: `SharedTransitionProvider`, `SharedElement`, `useSharedTransition`,
   `useSharedElementDismiss`, and the `Link.Zoom` Expo Router adapter.
@@ -88,3 +92,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Known limitations
 - Distinct `zoom`/`containerTransform` quality tiers and a `@react-navigation`-core adapter are
   planned for upcoming releases.
+
+[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/releases/tag/v0.1.0

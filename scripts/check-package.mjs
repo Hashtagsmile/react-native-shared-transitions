@@ -1,7 +1,7 @@
 // Checks what `npm publish` would ship, after `npm run build`:
 // every entry point in the library's package.json (each `exports` subpath
-// included) is in the tarball, with the ESM markers builder-bob writes, and no
-// tests, configs or old build output.
+// included) is in the tarball, with the ESM markers builder-bob writes, the
+// README and LICENSE, and no tests, configs or old build output.
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
@@ -24,16 +24,23 @@ const required = [
   ...entryPoints.map((entry) => entry.replace(/^\.\//, '')),
   'lib/module/package.json',
   'lib/typescript/package.json',
+  // npm packs these only from the package's own folder, not the repo root.
+  'README.md',
+  'LICENSE',
 ]
 const missing = [...new Set(required)].filter((file) => !files.has(file))
 const unwanted = [...files].filter((file) =>
   /(^|\/)(__tests__|__mocks__|__fixtures__)\/|^dist\/|^(babel|jest)\.config|^jest-setup|^tsconfig|^\.eslintrc/.test(file),
 )
 
+// npm's provenance and trusted publishing check this against the GitHub repo.
+const noRepository = !pkg.repository?.url
+
 for (const file of missing) console.error(`Missing from the package: ${file}`)
 for (const file of unwanted) console.error(`Should not be published: ${file}`)
-if (missing.length || unwanted.length) process.exit(1)
+if (noRepository) console.error('package.json has no repository.url')
+if (missing.length || unwanted.length || noRepository) process.exit(1)
 
 console.log(
-  `${pack.name}@${pack.version}: ${pack.entryCount} files, ${(pack.size / 1024).toFixed(1)} kB packed. Entry points present, no tests or configs.`,
+  `${pack.name}@${pack.version}: ${pack.entryCount} files, ${(pack.size / 1024).toFixed(1)} kB packed. Entry points, README and LICENSE present, no tests or configs.`,
 )

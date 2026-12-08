@@ -4,6 +4,15 @@
   "description": "Cross-platform shared-element / Pinterest-style container transitions for React Native & Expo Router. One provider, wrap a card, it morphs into the detail screen — identically on iOS and Android, no native module, no build flag.",
   "author": "Oliver Lindblad",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hashtagsmile/react-native-shared-transitions.git",
+    "directory": "packages/react-native-shared-transitions"
+  },
+  "homepage": "https://github.com/Hashtagsmile/react-native-shared-transitions/tree/main/packages/react-native-shared-transitions#readme",
+  "bugs": {
+    "url": "https://github.com/Hashtagsmile/react-native-shared-transitions/issues"
+  },
   "main": "./lib/module/index.js",
   "module": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
@@ -95,6 +104,9 @@
     "react-test-renderer": "19.1.0",
     "rimraf": "^6.0.0",
     "typescript": "^5.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "react-native-builder-bob": {
     "source": "src",

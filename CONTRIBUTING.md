@@ -42,6 +42,23 @@ navigator adapter), open an issue first so we can align on the approach.
 
 Conventional Commits are appreciated (`feat:`, `fix:`, `docs:`, `chore:`) but not required.
 
+## Releases (maintainers)
+
+1. Bump `version` in `packages/react-native-shared-transitions/package.json`.
+2. Move the "Unreleased" CHANGELOG entries under the new version heading, dated the day it reaches
+   npm.
+3. Open a PR and wait for CI to pass. CI doesn't hold back a release: the Release workflow starts as
+   soon as the version change reaches `main`, at the same time as CI.
+4. Merge to `main`. The Release workflow (`.github/workflows/release.yml`) runs on that push. It
+   re-runs type check, lint, tests, build and the package check, publishes to npm, then creates the
+   `v<version>` tag and GitHub Release. If that version is already on npm, it does nothing. Run it
+   by hand from the Actions tab only for a dry run or to retry a failed run.
+
+Publishing needs either an `NPM_TOKEN` repository secret (an npm granular access token with read and
+write access to this package) or, once the package exists on npm, a trusted publisher set up in the
+package's settings on npmjs.com (GitHub Actions, this repository, workflow `release.yml`); then the
+token can be removed. npm attaches provenance only when the repository is public.
+
 ## Code of conduct
 
 By participating you agree to abide by our [Code of Conduct](CODE_OF_CONDUCT.md).
