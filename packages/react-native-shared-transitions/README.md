@@ -37,9 +37,9 @@ of its own, and plugs into **Expo Router** and **React Navigation**.
   it came from.
 - **Carousels.** Several elements can share an id: mark the slide on screen `enabled`, and closing
   shrinks that photo back into the card, blending into the card's own image as it lands.
-- **No flicker.** The morph cross-fades from the card's content to the hero's and hands over to the
-  real screen with a short fade, so differences blend instead of popping. A hero can hold the morph
-  back until its image has loaded.
+- **No flicker.** The morph cross-fades from the card's content to the hero's, spread over the
+  growth, and hands over to the real screen with a short fade, so differences blend instead of
+  popping. A hero can hold the morph back until its image has loaded.
 - **Expo Router, React Navigation or any navigator.** Each has an adapter that navigates and goes
   back for you; for anything else there's a small imperative API.
 - **Safe fallback.** With no matching hero on the next screen, or with Reduce Motion on, it's a
@@ -344,8 +344,9 @@ the card showing that id at the time.
 Render the same image with the same framing on the card and the hero: the same `uri`, both filling
 their box (`resizeMode="cover"`, `width` and `height` of `'100%'`), and the hero with the card's
 aspect ratio, so the image scales evenly instead of being cropped differently. The clone cross-fades
-from the card's content to the hero's, so a difference blends rather than pops, but matching content
-makes the morph invisible.
+from the card's content to the hero's as it grows, and back to the card's as it lands, so a
+difference (a tinted card image against a hero on white, say) blends rather than pops, but matching
+content makes the morph invisible.
 
 The clone draws its own copy of the card's content, so turn off any fade-in on images inside shared
 elements (such as expo-image's `transition`): the copy can fade in again while the morph starts, and
@@ -455,6 +456,7 @@ overlay above the screens.
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
 | `dimColor` | `string` | none | A backdrop color that fades in behind the morph, such as `'rgba(0,0,0,0.4)'`. |
+| `scrimColor` | `string` | `'#000'` | The backdrop behind the photo while it's dragged to close: the page fades into it, and it lifts as the photo flies home. It reaches 85% opacity. `'#fff'` for a white one, `'transparent'` for none; a color with its own alpha is lighter still. |
 | `debug` | `boolean` | `false` | Logs transition events to the console and shows them on screen, in development. Off, the library logs nothing. |
 
 ### `<SharedElement>`

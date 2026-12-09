@@ -72,6 +72,11 @@ export interface Transition {
   progress: SharedValue<number>
   cloneOpacity: SharedValue<number>
   drag: DragValues
+  /**
+   * 1 once a close has started from the open hero: the clone's cross-fade
+   * then runs its closing curve (see crossfadeOpacities).
+   */
+  closing: SharedValue<number>
   phase: TransitionPhase
   /** The clone's own render of the card: just mounted, laid out, or drawn (see cloneLaidOut). */
   clone: 'new' | 'laidOut' | 'drawn'
@@ -184,12 +189,20 @@ export function SharedTransitionProvider({
   children,
   debug = false,
   dimColor,
+  scrimColor = '#000',
 }: {
   children: React.ReactNode
   /** Log engine events to the console and show them on screen (development only). Off by default. */
   debug?: boolean
   /** Backdrop color that dims in behind the morph (e.g. `'rgba(0,0,0,0.6)'`). Off if unset. */
   dimColor?: string
+  /**
+   * The backdrop behind the photo while a swipe holds it: the rest of the page
+   * fades into it, and it lifts as the photo flies home. It reaches 85%
+   * opacity; a color with its own alpha is lighter still. Default `'#000'`:
+   * dark, as Pinterest's. `'#fff'` for a white one, `'transparent'` for none.
+   */
+  scrimColor?: string
 }) {
   const [transitions, setTransitions] = React.useState<Transition[]>([])
   const transitionsRef = React.useRef<Transition[]>([])
@@ -412,6 +425,7 @@ export function SharedTransitionProvider({
         progress: makeMutable(0),
         cloneOpacity: makeMutable(1),
         drag: makeDrag(),
+        closing: makeMutable(0),
         phase: 'pending',
         clone: 'new',
         waits: {},
@@ -655,6 +669,7 @@ export function SharedTransitionProvider({
         .reverse()
         .find((x) => x.id === id && (x.phase === 'open' || x.phase === 'opening'))
       if (!t) return
+      if (t.phase === 'open') t.closing.value = 1
       t.phase = 'dismissing'
       takeOver(t.target?.hidden ?? null, t.cloneOpacity)
       // The finger is already moving, so the clone shows at once. The hero was
@@ -702,6 +717,9 @@ export function SharedTransitionProvider({
       // Claimed at once, so a second back press while the hero is re-measured
       // is swallowed (see useSharedElementDismiss) instead of starting another.
       const wasOpen = t.phase === 'open'
+      // From the open hero, the cross-fade runs its closing curve; a close
+      // that cuts the open short keeps the opening one, so it doesn't jump.
+      if (wasOpen) t.closing.value = 1
       t.phase = 'dismissing'
       // The destination is presented see-through over the previous screen and its
       // background fades out with `progress` (useSharedElementDismiss's
@@ -792,6 +810,7 @@ export function SharedTransitionProvider({
               <OverlayHost
                 transitions={transitions}
                 dimColor={dimColor}
+                scrimColor={scrimColor}
                 onCloneLayout={cloneLaidOut}
               />
             </FullWindowOverlay>
@@ -799,6 +818,7 @@ export function SharedTransitionProvider({
             <OverlayHost
                 transitions={transitions}
                 dimColor={dimColor}
+                scrimColor={scrimColor}
                 onCloneLayout={cloneLaidOut}
               />
           )}

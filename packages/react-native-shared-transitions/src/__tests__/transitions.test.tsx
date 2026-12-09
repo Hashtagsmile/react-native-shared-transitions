@@ -1,5 +1,6 @@
 import React from 'react'
 import { Text } from 'react-native'
+import { StyleSheet, type ViewStyle } from 'react-native'
 import { act, fireEvent, render } from '@testing-library/react-native'
 import * as Reanimated from 'react-native-reanimated'
 import {
@@ -53,18 +54,22 @@ function element(id: string, label: string, props: { enabled?: boolean; ready?: 
   return { handle, state }
 }
 
-function renderProvider() {
+function renderProvider(props: { scrimColor?: string } = {}) {
   let controller: SharedTransitionController | null = null
   function Probe() {
     controller = useSharedTransitionController()
     return null
   }
-  const screen = render(
-    <SharedTransitionProvider>
+  const tree = () => (
+    <SharedTransitionProvider {...props}>
       <Probe />
     </SharedTransitionProvider>
   )
-  return { ...screen, c: () => controller! }
+  const screen = render(tree())
+  // Renders again, so the clone's styles are read from the shared values now
+  // (the Reanimated mock computes an animated style as it renders).
+  const redraw = () => screen.rerender(tree())
+  return { ...screen, c: () => controller!, redraw }
 }
 type Screen = ReturnType<typeof renderProvider>
 
@@ -108,15 +113,66 @@ async function openDetail(
   if (cloneDraws) drawClone(screen)
 }
 
+// Morph progress on MORPH_SPRING (stiffness 300, damping 30, mass 1) `ms` into
+// an open: the closed-form solution of the underdamped spring from 0 to 1. A
+// close runs it backwards: progress is 1 minus this.
+function morphProgress(ms: number, stiffness = 300, damping = 30) {
+  const w0 = Math.sqrt(stiffness)
+  const zeta = damping / (2 * w0)
+  const wd = w0 * Math.sqrt(1 - zeta * zeta)
+  const t = ms / 1000
+  return 1 - Math.exp(-zeta * w0 * t) * (Math.cos(wd * t) + ((zeta * w0) / wd) * Math.sin(wd * t))
+}
+const grid = Array.from({ length: 1001 }, (_, i) => i / 1000)
+
 describe('the clone cross-fade', () => {
-  it.each([0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 1])('always covers the box (p = %p)', (p) => {
-    const { source, target } = crossfadeOpacities(p)
-    expect(target + source * (1 - target)).toBeCloseTo(1)
+  it.each([false, true])('always covers the box, opening or closing (closing: %p)', (closing) => {
+    for (const p of grid) {
+      const { source, target } = crossfadeOpacities(p, closing)
+      expect(source).toBeGreaterThanOrEqual(0)
+      expect(source).toBeLessThanOrEqual(1)
+      expect(target).toBeGreaterThanOrEqual(0)
+      expect(target).toBeLessThanOrEqual(1)
+      expect(Math.abs(target + source * (1 - target) - 1)).toBeLessThan(1e-9)
+    }
   })
 
-  it('starts on the card and ends on the hero alone', () => {
-    expect(crossfadeOpacities(0)).toEqual({ source: 1, target: 0 })
-    expect(crossfadeOpacities(1)).toEqual({ source: 0, target: 1 })
+  it.each([false, true])('is the card alone at 0 and the hero alone at 1 (closing: %p)', (closing) => {
+    expect(crossfadeOpacities(0, closing)).toEqual({ source: 1, target: 0 })
+    expect(crossfadeOpacities(1, closing)).toEqual({ source: 0, target: 1 })
+  })
+
+  it("keeps the hero's look low early in the open, and has it in by the time the morph settles", () => {
+    // Fast at first: at 100 ms the spring is past half way, the target still low.
+    expect(morphProgress(100)).toBeGreaterThan(0.5)
+    expect(crossfadeOpacities(morphProgress(100)).target).toBeLessThanOrEqual(0.3)
+    expect(crossfadeOpacities(morphProgress(50)).target).toBeLessThan(0.05)
+    expect(crossfadeOpacities(morphProgress(200)).target).toBeGreaterThanOrEqual(0.9)
+    expect(crossfadeOpacities(morphProgress(250)).target).toBeGreaterThanOrEqual(0.95)
+    // And it never goes back.
+    for (let i = 1; i < grid.length; i++) {
+      expect(crossfadeOpacities(grid[i]).target).toBeGreaterThanOrEqual(
+        crossfadeOpacities(grid[i - 1]).target
+      )
+    }
+  })
+
+  it("keeps the hero's look early in a close, and brings the card's in as the clone lands", () => {
+    const backPress = (ms: number) => crossfadeOpacities(1 - morphProgress(ms), true).target
+    const swipeLetGo = (ms: number) => crossfadeOpacities(1 - morphProgress(ms, 420), true).target
+    expect(backPress(50)).toBeGreaterThan(0.95)
+    expect(backPress(100)).toBeGreaterThan(0.75)
+    expect(backPress(200)).toBeLessThan(0.3)
+    expect(swipeLetGo(50)).toBeGreaterThan(0.85)
+    expect(swipeLetGo(150)).toBeLessThan(0.2)
+    // Run backwards, the opening curve would have changed most of it by 50 ms.
+    expect(crossfadeOpacities(1 - morphProgress(50, 420)).target).toBeLessThan(0.5)
+  })
+
+  it('switches curves without a jump at the open hero', () => {
+    for (const p of [0.95, 0.97, 1]) {
+      expect(crossfadeOpacities(p, true)).toEqual(crossfadeOpacities(p, false))
+    }
   })
 })
 
@@ -296,6 +352,38 @@ describe('the flight home', () => {
     expect(c().getPhase('a')).toBe('dismissing')
   })
 
+  // The opacity the clone draws its hero layer with now.
+  function heroLayerOpacity(screen: Screen) {
+    const layers = screen.getAllByTestId('shared-transition-clone-target')
+    return (StyleSheet.flatten(layers[layers.length - 1].props.style) as ViewStyle).opacity
+  }
+
+  it('cross-fades back to the card on the closing curve, from the open hero', async () => {
+    const screen = renderProvider()
+    await openAndLand(screen, element('a', 'card').handle, element('a', 'hero').handle)
+    act(() => screen.c().dismiss('a'))
+    // The card and hero are measured again, and the flight home starts.
+    nextFrame()
+    await flush()
+    nextFrame()
+    nextFrame()
+    // Part way home (a back press, 100 ms in): the hero's look is mostly still there.
+    screen.c().getProgress('a')!.value = 0.44
+    act(() => screen.redraw())
+    expect(heroLayerOpacity(screen)).toBeCloseTo(crossfadeOpacities(0.44, true).target)
+    expect(heroLayerOpacity(screen)).toBeGreaterThan(0.8)
+  })
+
+  it('keeps the opening curve for a close that cuts the open short', async () => {
+    const screen = renderProvider()
+    await openDetail(screen, element('a', 'card').handle, [element('a', 'hero').handle])
+    expect(screen.c().getPhase('a')).toBe('opening')
+    act(() => screen.c().dismiss('a'))
+    screen.c().getProgress('a')!.value = 0.44
+    act(() => screen.redraw())
+    expect(heroLayerOpacity(screen)).toBeCloseTo(crossfadeOpacities(0.44, false).target)
+  })
+
   it('finds the card again if it was replaced while the detail was open', async () => {
     const screen = renderProvider()
     const { c } = screen
@@ -333,5 +421,21 @@ describe('the flight home', () => {
     expect(newCard.handle.hidden.value).toBe(0)
     finishAnimations()
     expect(c().isActive('a')).toBe(false)
+  })
+})
+
+describe('scrimColor', () => {
+  async function scrimColorOf(screen: Screen) {
+    await openDetail(screen, element('a', 'card').handle, [element('a', 'hero').handle])
+    const scrims = screen.getAllByTestId('shared-transition-scrim')
+    return (StyleSheet.flatten(scrims[scrims.length - 1].props.style) as ViewStyle).backgroundColor
+  }
+
+  it('is dark by default', async () => {
+    expect(await scrimColorOf(renderProvider())).toBe('#000')
+  })
+
+  it("takes the provider's color", async () => {
+    expect(await scrimColorOf(renderProvider({ scrimColor: '#fff' }))).toBe('#fff')
   })
 })
