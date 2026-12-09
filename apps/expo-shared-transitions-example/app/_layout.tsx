@@ -8,7 +8,10 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <SharedTransitionProvider>
+        {/* `snapshot`: the morph draws pictures of the card and the hero, taken
+            with react-native-view-shot, instead of a second render of their
+            content. Optional; remove it and nothing else changes. */}
+        <SharedTransitionProvider snapshot>
           <StatusBar style="dark" />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#fff' } }}>
             <Stack.Screen name="index" />

@@ -15,6 +15,7 @@ import type { Rect, SharedElementHandle, SharedTransitionConfig } from './types'
 import { OverlayHost } from './internal/OverlayHost'
 import { DebugHud } from './internal/DebugHud'
 import { logEvent, fmtRect } from './internal/debug'
+import { canSnapshot, releaseSnapshot, snapshotView } from './internal/snapshot'
 
 /**
  * `closed`: the reverse morph has landed and the clone is fading out over the
@@ -56,6 +57,26 @@ const makeDrag = (): DragValues => ({
   follow: makeMutable(1),
 })
 
+/**
+ * A picture of an element, in the provider's `snapshot` mode, which the clone
+ * draws instead of re-rendering the element's content.
+ */
+export interface Snapshot {
+  /** The element pictured. */
+  of: SharedElementHandle
+  /** When the picture was asked for (ms). */
+  askedAt: number
+  /** The picture's temporary file, once it is taken. */
+  uri: string | null
+  /** Resolves with `uri`, or rejects if the element couldn't be pictured. */
+  taken: Promise<string>
+  /** The clone has drawn it. */
+  drawn: boolean
+  /** Resolves once the clone has drawn it, or it is given up on. */
+  settled: Promise<void>
+  settle: () => void
+}
+
 /** One live transition. Rects/nodes are plain values; `progress`, `cloneOpacity` and `drag` animate. */
 export interface Transition {
   key: number
@@ -82,6 +103,22 @@ export interface Transition {
   clone: 'new' | 'laidOut' | 'drawn'
   /** What the morph is held back for before it starts: the wait under way, or given up on. */
   waits: { ready?: 'waiting' | 'over'; clone?: 'waiting' | 'over' }
+  /** The timers of the waits under way. */
+  waitTimers: { ready?: ReturnType<typeof setTimeout>; clone?: ReturnType<typeof setTimeout> }
+  /**
+   * In snapshot mode, the card's picture, which the clone draws instead of the card's content,
+   * there and back. Null without snapshot mode, or when the picture couldn't be taken in time.
+   */
+  sourceShot: Snapshot | null
+  /**
+   * In snapshot mode, pictures of the hero, oldest first, which the clone draws over the hero's
+   * content on the way back. A newer one replaces the older ones once the clone has drawn it.
+   */
+  targetShots: Snapshot[]
+  /** Pictures the clone no longer draws, whose files are deleted. */
+  spentShots: string[]
+  /** When `begin` was called (ms), for the debug log. */
+  startedAt: number
 }
 
 /** Internal controller shared through context. */
@@ -106,6 +143,11 @@ export interface SharedTransitionController {
   log: (message: string) => void
   /** An element's `enabled` or `ready` prop changed. */
   elementChanged: (handle: SharedElementHandle) => void
+  /**
+   * A finger went down on an element. In snapshot mode a card is pictured now, ahead of the
+   * `begin` the touch may lead to: by then, the JS thread is busy mounting the destination.
+   */
+  elementTouched: (handle: SharedElementHandle) => void
 }
 
 // The /expo-router entry is a separate bundle that includes its own copy of this
@@ -138,6 +180,21 @@ const CLONE_DRAW_TIMEOUT_MS = 100
 // The rest of the page eases onto a dragged hero over this long, when the
 // hero's measurement comes in after a quick flick has already moved it.
 const FOLLOW_MS = 90
+// In snapshot mode the clone draws a picture of the card instead, and knows
+// when it has loaded: the morph waits SNAPSHOT_DRAW_FRAMES after that, for it
+// to be on screen. The picture is taken when a finger goes down on the card,
+// and used by a `begin` within PRESSED_SHOT_MS: taken at `begin`, it reaches
+// the clone only once the JS thread has rendered the destination screen. If it
+// isn't drawn SNAPSHOT_TIMEOUT_MS after the morph could start, the clone
+// re-renders the card's content instead.
+const SNAPSHOT_DRAW_FRAMES = 1
+const SNAPSHOT_TIMEOUT_MS = 150
+const PRESSED_SHOT_MS = 1000
+// The back button waits at most this long for the hero's picture before the
+// dismiss starts. A full-screen picture takes 30 to 75 ms on iOS; on Android,
+// encoding it takes longer (about 330 ms on an emulator), and the dismiss
+// starts from the hero's content, with the picture covering it once drawn.
+const BACK_PICTURE_TIMEOUT_MS = 100
 
 // Every swap between the clone and a real element happens on the UI thread, in
 // one frame, so there is never a frame with neither on screen: separate writes
@@ -175,6 +232,45 @@ function takeOver(elementHidden: SharedValue<number> | null, cloneOpacity: Share
 
 const isEnabled = (h: SharedElementHandle) => h.isEnabled?.() ?? true
 const isReady = (h: SharedElementHandle) => h.isReady?.() ?? true
+
+/** Runs `then` `frames` frames from now. */
+function afterFrames(frames: number, then: () => void) {
+  let left = frames
+  const tick = () => {
+    if (--left > 0) requestAnimationFrame(tick)
+    else then()
+  }
+  requestAnimationFrame(tick)
+}
+
+/** Pictures `of`, now. */
+function takePicture(of: SharedElementHandle): Snapshot {
+  let settle = () => {}
+  const settled = new Promise<void>((resolve) => {
+    settle = resolve
+  })
+  const shot: Snapshot = {
+    of,
+    askedAt: Date.now(),
+    uri: null,
+    taken: snapshotView(of.getView?.()).then((uri) => (shot.uri = uri)),
+    drawn: false,
+    settled,
+    settle,
+  }
+  // Whoever uses the picture handles a failure; one nobody uses is fine.
+  shot.taken.catch(() => {})
+  return shot
+}
+
+/** Deletes a picture no transition uses, once it is taken. */
+const discardPicture = (shot: Snapshot) => shot.taken.then(releaseSnapshot, () => {})
+
+/** For the debug log: how long since `begin` (negative: before it). */
+const sinceBegin = (t: Transition, at = Date.now()) =>
+  `(${at < t.startedAt ? '' : '+'}${at - t.startedAt} ms)`
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 // Snappy, organic decel with no overshoot — reads like the native Pinterest zoom.
 const MORPH_SPRING = {
   damping: 30,
@@ -190,6 +286,7 @@ export function SharedTransitionProvider({
   debug = false,
   dimColor,
   scrimColor = '#000',
+  snapshot = false,
 }: {
   children: React.ReactNode
   /** Log engine events to the console and show them on screen (development only). Off by default. */
@@ -203,6 +300,12 @@ export function SharedTransitionProvider({
    * dark, as Pinterest's. `'#fff'` for a white one, `'transparent'` for none.
    */
   scrimColor?: string
+  /**
+   * Morph pictures of the card and the hero, taken with `react-native-view-shot`, instead of
+   * re-rendering their content in the clone. Needs `react-native-view-shot` installed; without
+   * it, the clone re-renders the content, as it does when this is off. Off by default.
+   */
+  snapshot?: boolean
 }) {
   const [transitions, setTransitions] = React.useState<Transition[]>([])
   const transitionsRef = React.useRef<Transition[]>([])
@@ -216,6 +319,22 @@ export function SharedTransitionProvider({
   debugRef.current = debug
   const log = React.useCallback((message: string) => {
     if (debugRef.current) logEvent(message)
+  }, [])
+  const snapshotRef = React.useRef(snapshot)
+  snapshotRef.current = snapshot
+  // Whether to picture elements now: `snapshot` is on and view-shot is there.
+  const snapshotOn = React.useCallback(() => snapshotRef.current && canSnapshot(), [])
+  React.useEffect(() => {
+    if (snapshot && !canSnapshot()) warnNoViewShot()
+  }, [snapshot])
+  // Cards pictured as a finger went down on them (see elementTouched), for a
+  // `begin` that follows to use.
+  const pressedShots = React.useRef<Map<SharedElementHandle, Snapshot>>(new Map())
+  // The card's picture from a touch on it, if any; it is the caller's now.
+  const takePressedShot = React.useCallback((handle: SharedElementHandle) => {
+    const shot = pressedShots.current.get(handle) ?? null
+    pressedShots.current.delete(handle)
+    return shot
   }, [])
   // A marker at the overlay's top-left corner. Rects are measured relative to
   // it, so they're in the overlay's coordinates whatever `measure` takes as zero.
@@ -242,7 +361,18 @@ export function SharedTransitionProvider({
 
   const removeTransition = React.useCallback(
     (key: number) => {
-      sync(transitionsRef.current.filter((t) => t.key !== key))
+      const t = transitionsRef.current.find((x) => x.key === key)
+      if (t) {
+        clearTimeout(t.waitTimers.ready)
+        clearTimeout(t.waitTimers.clone)
+        // The clone goes with it: delete every picture it drew.
+        const uris = [t.sourceShot?.uri, ...t.targetShots.map((x) => x.uri), ...t.spentShots]
+        uris.forEach((uri) => uri && releaseSnapshot(uri))
+        t.spentShots = []
+        t.sourceShot?.settle()
+        t.targetShots.forEach((x) => x.settle())
+      }
+      sync(transitionsRef.current.filter((x) => x.key !== key))
     },
     [sync]
   )
@@ -327,27 +457,47 @@ export function SharedTransitionProvider({
         if (t.waits[what] === 'over') return true
         if (!t.waits[what]) {
           t.waits[what] = 'waiting'
-          log(`… "${t.id}" waiting for the ${what === 'ready' ? 'destination to be ready' : 'clone to draw'}`)
-          setTimeout(() => {
-            t.waits[what] = 'over'
-            if (transitionsRef.current.includes(t)) maybeStart(t)
+          const waitingFor =
+            what === 'ready'
+              ? 'destination to be ready'
+              : t.sourceShot
+                ? 'card picture to draw'
+                : 'clone to draw'
+          log(`… "${t.id}" waiting for the ${waitingFor}`)
+          t.waitTimers[what] = setTimeout(() => {
+            t.waitTimers[what] = undefined
+            if (!transitionsRef.current.includes(t)) return
+            if (what === 'clone' && t.sourceShot && t.clone !== 'drawn') {
+              // The picture is late: the clone re-renders the card's content
+              // instead, and the morph waits for that.
+              log(`⚠️ "${t.id}" card picture not drawn in ${ms} ms → re-rendering its content`)
+              dropSourceShot(t)
+            } else {
+              t.waits[what] = 'over'
+            }
+            maybeStart(t)
           }, ms)
         }
         return false
       }
       // Held back for a destination marked not `ready` (its image still
-      // loading, say), and until the clone has drawn the card's content. Both
-      // clocks start together, so the longest wait is the longer cap, not both.
+      // loading, say), and until the clone has drawn the card (its picture, in
+      // snapshot mode). Both clocks start together, so the longest wait is the
+      // longer cap, not both.
       const ready = isReady(t.target) || waitedOut('ready', READY_TIMEOUT_MS)
-      const drawn = t.clone === 'drawn' || waitedOut('clone', CLONE_DRAW_TIMEOUT_MS)
+      const drawn =
+        t.clone === 'drawn' ||
+        waitedOut('clone', t.sourceShot ? SNAPSHOT_TIMEOUT_MS : CLONE_DRAW_TIMEOUT_MS)
       if (!ready || !drawn) return
+      clearTimeout(t.waitTimers.ready)
+      clearTimeout(t.waitTimers.clone)
       t.phase = 'opening'
       // The destination's children as they are now, which may have changed
       // since it was measured.
       t.targetNode = t.target.getNode()
       log(
         `▶ morph "${t.id}" ANIMATING: ${fmtRect(t.sourceRect)} → ${fmtRect(t.targetRect)} ` +
-          `(no animation after this = overlay occluded)`
+          `${sinceBegin(t)} (no animation after this = overlay occluded)`
       )
       sync([...transitionsRef.current])
       const progress = t.progress
@@ -372,25 +522,179 @@ export function SharedTransitionProvider({
     [sync, onOpened]
   )
 
-  // The clone has laid out: it has drawn the card's content CLONE_DRAW_FRAMES
-  // later, and a waiting morph can start.
+  // The clone has drawn the card's content CLONE_DRAW_FRAMES from now, and a
+  // waiting morph can start.
+  const countContentDrawn = React.useCallback(
+    (t: Transition) => {
+      afterFrames(CLONE_DRAW_FRAMES, () => {
+        if (t.clone === 'drawn' || t.sourceShot) return
+        t.clone = 'drawn'
+        if (transitionsRef.current.includes(t)) maybeStart(t)
+      })
+    },
+    [maybeStart]
+  )
+
+  // The clone has laid out. It draws the card's content from now, unless it
+  // draws the card's picture, which reports drawing itself (pictureLoaded).
   const cloneLaidOut = React.useCallback(
     (key: number) => {
       const t = transitionsRef.current.find((x) => x.key === key)
       if (!t || t.clone !== 'new') return
       t.clone = 'laidOut'
-      let frames = CLONE_DRAW_FRAMES
-      const tick = () => {
-        if (--frames > 0) {
-          requestAnimationFrame(tick)
+      if (!t.sourceShot) countContentDrawn(t)
+    },
+    [countContentDrawn]
+  )
+
+  // Gives up on the card's picture: the clone re-renders the card's content,
+  // there and back, and the morph waits for that to draw.
+  const dropSourceShot = React.useCallback(
+    (t: Transition) => {
+      const shot = t.sourceShot
+      if (!shot) return
+      if (shot.uri) t.spentShots.push(shot.uri)
+      shot.settle()
+      t.sourceShot = null
+      if (t.phase === 'pending' && t.clone !== 'new') {
+        t.clone = 'laidOut'
+        // A fresh wait for the content to draw.
+        clearTimeout(t.waitTimers.clone)
+        t.waitTimers.clone = undefined
+        t.waits.clone = undefined
+        countContentDrawn(t)
+      }
+      if (transitionsRef.current.includes(t)) sync([...transitionsRef.current])
+    },
+    [sync, countContentDrawn]
+  )
+
+  // The clone draws the card's picture once it is taken (see pictureLoaded);
+  // if it can't be, the clone re-renders the card's content.
+  const watchSourcePicture = React.useCallback(
+    (t: Transition) => {
+      const shot = t.sourceShot
+      if (!shot) return
+      shot.taken.then(
+        (uri) => {
+          if (t.sourceShot !== shot || !transitionsRef.current.includes(t)) {
+            releaseSnapshot(uri)
+            return
+          }
+          log(
+            `📸 "${t.id}" card pictured in ${Date.now() - shot.askedAt} ms, ` +
+              `asked for ${sinceBegin(t, shot.askedAt)}, ready ${sinceBegin(t)}`
+          )
+          sync([...transitionsRef.current])
+        },
+        (e: unknown) => {
+          if (t.sourceShot !== shot) return
+          log(`⚠️ "${t.id}" card couldn't be pictured (${errorText(e)}) → re-rendering its content`)
+          dropSourceShot(t)
+        }
+      )
+    },
+    [sync, dropSourceShot]
+  )
+
+  // Takes `shot` out of the hero's pictures, and deletes it.
+  const dropTargetShot = React.useCallback(
+    (t: Transition, shot: Snapshot) => {
+      if (!t.targetShots.includes(shot)) return
+      t.targetShots = t.targetShots.filter((x) => x !== shot)
+      if (shot.uri) t.spentShots.push(shot.uri)
+      shot.settle()
+      if (transitionsRef.current.includes(t)) sync([...transitionsRef.current])
+    },
+    [sync]
+  )
+
+  // Pictures the hero as it is now (it must be on screen), for the clone to
+  // draw on the way back. Resolves once the clone has drawn the picture, or it
+  // couldn't be taken, or after SNAPSHOT_TIMEOUT_MS. Until it is drawn, the
+  // clone draws the hero's last picture, or its content.
+  const takeTargetPicture = React.useCallback(
+    (t: Transition, timeout = SNAPSHOT_TIMEOUT_MS): Promise<void> => {
+      const target = t.target
+      if (!target || !target.getView || !snapshotOn()) return Promise.resolve()
+      const newest = t.targetShots[t.targetShots.length - 1]
+      // Already being taken.
+      if (newest && newest.of === target && !newest.uri) return newest.settled
+      const shot = takePicture(target)
+      t.targetShots = [...t.targetShots, shot]
+      shot.taken.then(
+        (uri) => {
+          if (!t.targetShots.includes(shot) || !transitionsRef.current.includes(t)) {
+            releaseSnapshot(uri)
+            shot.settle()
+            return
+          }
+          log(`📸 "${t.id}" hero pictured in ${Date.now() - shot.askedAt} ms`)
+          sync([...transitionsRef.current])
+        },
+        (e: unknown) => {
+          if (t.targetShots.includes(shot)) {
+            log(`⚠️ "${t.id}" hero couldn't be pictured (${errorText(e)})`)
+          }
+          dropTargetShot(t, shot)
+        }
+      )
+      setTimeout(shot.settle, timeout)
+      return shot.settled
+    },
+    [sync, snapshotOn, dropTargetShot]
+  )
+
+  // The clone's picture `uri`, of the card (`source`) or the hero, if it is still one.
+  const findShot = (t: Transition | undefined, which: 'source' | 'target', uri: string) => {
+    if (!t) return null
+    const shots = which === 'source' ? [t.sourceShot] : t.targetShots
+    return shots.find((x) => x?.uri === uri) ?? null
+  }
+
+  // The clone's picture of the card (`source`) or the hero has loaded: it is
+  // on screen SNAPSHOT_DRAW_FRAMES later.
+  const pictureLoaded = React.useCallback(
+    (key: number, which: 'source' | 'target', uri: string) => {
+      const t = transitionsRef.current.find((x) => x.key === key)
+      const shot = findShot(t, which, uri)
+      if (!t || !shot || shot.drawn) return
+      afterFrames(SNAPSHOT_DRAW_FRAMES, () => {
+        if (findShot(t, which, uri) !== shot || shot.drawn) return
+        shot.drawn = true
+        shot.settle()
+        log(`🖼 "${t.id}" ${which === 'source' ? 'card' : 'hero'} picture drawn ${sinceBegin(t)}`)
+        if (which === 'source') {
+          t.clone = 'drawn'
+          if (transitionsRef.current.includes(t)) maybeStart(t)
           return
         }
-        t.clone = 'drawn'
-        if (transitionsRef.current.includes(t)) maybeStart(t)
-      }
-      requestAnimationFrame(tick)
+        // It covers the hero's older pictures: they go.
+        const older = t.targetShots.slice(0, t.targetShots.indexOf(shot))
+        older.forEach((x) => {
+          x.settle()
+          if (x.uri) t.spentShots.push(x.uri)
+        })
+        t.targetShots = t.targetShots.filter((x) => !older.includes(x))
+        t.spentShots.forEach(releaseSnapshot)
+        t.spentShots = []
+        if (older.length) sync([...transitionsRef.current])
+      })
     },
-    [maybeStart]
+    [maybeStart, sync]
+  )
+
+  // The clone's picture couldn't be shown: it re-renders the content instead.
+  const pictureFailed = React.useCallback(
+    (key: number, which: 'source' | 'target', uri: string) => {
+      const t = transitionsRef.current.find((x) => x.key === key)
+      const shot = findShot(t, which, uri)
+      if (!t || !shot) return
+      log(`⚠️ "${t.id}" ${which === 'source' ? 'card' : 'hero'} picture failed to load`)
+      if (which === 'source') dropSourceShot(t)
+      else dropTargetShot(t, shot)
+    },
+    [dropSourceShot, dropTargetShot]
   )
 
   const beginFromHandle = React.useCallback(
@@ -408,6 +712,7 @@ export function SharedTransitionProvider({
       }
       if (existing) removeTransition(existing.key)
       const config = { ...source.getConfig(), ...override }
+      const pressed = takePressedShot(source)
       // Create the pending entry SYNCHRONOUSLY so the destination (which mounts
       // right after navigation) can always find it. Rects are filled in async.
       const t: Transition = {
@@ -429,10 +734,19 @@ export function SharedTransitionProvider({
         phase: 'pending',
         clone: 'new',
         waits: {},
+        waitTimers: {},
+        // In snapshot mode the clone draws a picture of the card: the one taken
+        // as the finger went down on it, or one taken now.
+        sourceShot: snapshotOn() && source.getView ? (pressed ?? takePicture(source)) : null,
+        targetShots: [],
+        spentShots: [],
+        startedAt: Date.now(),
       }
+      if (pressed && t.sourceShot !== pressed) void discardPicture(pressed)
       // The card stays visible until the morph starts (see maybeStart).
       sync([...transitionsRef.current, t])
       log(`… "${source.id}" pending created, measuring source…`)
+      watchSourcePicture(t)
 
       source.measure(originRef).then((rect) => {
         if (!rect) {
@@ -440,7 +754,7 @@ export function SharedTransitionProvider({
           return // will be reaped by the pending timeout
         }
         t.sourceRect = rect
-        log(`✓ source "${source.id}" measured ${fmtRect(rect)}`)
+        log(`✓ source "${source.id}" measured ${fmtRect(rect)} ${sinceBegin(t)}`)
         sync([...transitionsRef.current])
         maybeStart(t)
       })
@@ -460,7 +774,7 @@ export function SharedTransitionProvider({
         }
       }, PENDING_TIMEOUT_MS)
     },
-    [sync, abort, maybeStart, removeTransition]
+    [sync, abort, maybeStart, removeTransition, snapshotOn, watchSourcePicture, takePressedShot]
   )
 
   // The most recently registered enabled element with this id, but none of
@@ -515,7 +829,7 @@ export function SharedTransitionProvider({
         t.targetRect = rect
         t.targetNode = target.getNode()
         t.radiusTo = target.getBorderRadius()
-        log(`✓ destination "${target.id}" measured ${fmtRect(rect)}`)
+        log(`✓ destination "${target.id}" measured ${fmtRect(rect)} ${sinceBegin(t)}`)
         sync([...transitionsRef.current])
         maybeStart(t)
       })
@@ -611,6 +925,7 @@ export function SharedTransitionProvider({
         requestAnimationFrame(() => {
           source.measure(originRef).then((rect) => {
             if (rect && t.source === source && transitionsRef.current.includes(t)) {
+              log(`✓ card "${t.id}" measured for the way back ${fmtRect(rect)}`)
               t.sourceRect = rect
               sync([...transitionsRef.current])
             }
@@ -652,6 +967,9 @@ export function SharedTransitionProvider({
         release()
         return
       }
+      // In snapshot mode, a picture of the hero for the clone to draw under
+      // the finger and on the way home.
+      if (t.phase === 'open') void takeTargetPicture(t)
       target.measure(originRef).then((rect) => {
         if (rect && t.target === target && transitionsRef.current.includes(t)) {
           t.targetRect = rect
@@ -660,7 +978,7 @@ export function SharedTransitionProvider({
         release()
       })
     },
-    [sync, originRef]
+    [sync, originRef, takeTargetPicture]
   )
 
   const beginDismiss = React.useCallback(
@@ -745,11 +1063,39 @@ export function SharedTransitionProvider({
       // Start the clone from the destination as it is now (a scrolled detail
       // has moved the hero; a carousel may show another slide), two frames
       // later, so it has re-rendered with the fresh rect and content first.
-      void refreshForDismiss(t).then(() =>
-        requestAnimationFrame(() => requestAnimationFrame(run))
-      )
+      // In snapshot mode, the hero is pictured before any of that: on iOS the
+      // picture is drawn on the main thread, and taken while the card's list
+      // scrolls (onDismissStart) it held the scroll up past the card's
+      // measurement, and the clone flew to where the card had been.
+      const refreshed = snapshotOn()
+        ? takeTargetPicture(t, BACK_PICTURE_TIMEOUT_MS).then(() => refreshForDismiss(t))
+        : refreshForDismiss(t)
+      void refreshed.then(() => requestAnimationFrame(() => requestAnimationFrame(run)))
     },
-    [completeDismiss, refreshForDismiss]
+    [completeDismiss, refreshForDismiss, takeTargetPicture, snapshotOn]
+  )
+
+  // A finger went down on a card: in snapshot mode, picture it now, for a
+  // `begin` that follows. (A hero is pictured by prepareDismiss and dismiss.)
+  const elementTouched = React.useCallback(
+    (handle: SharedElementHandle) => {
+      if (!snapshotOn() || !handle.getView) return
+      const busy = transitionsRef.current.some(
+        (t) => t.target === handle || (t.source === handle && t.phase !== 'closed')
+      )
+      if (busy) return
+      const pressed = pressedShots.current
+      const previous = pressed.get(handle)
+      if (previous) void discardPicture(previous)
+      const shot = takePicture(handle)
+      pressed.set(handle, shot)
+      setTimeout(() => {
+        if (pressed.get(handle) !== shot) return
+        pressed.delete(handle)
+        void discardPicture(shot)
+      }, PRESSED_SHOT_MS)
+    },
+    [snapshotOn]
   )
 
   const controller = React.useMemo<SharedTransitionController>(
@@ -769,6 +1115,7 @@ export function SharedTransitionProvider({
       getPhase,
       log,
       elementChanged,
+      elementTouched,
     }),
     [
       register,
@@ -786,6 +1133,7 @@ export function SharedTransitionProvider({
       getPhase,
       log,
       elementChanged,
+      elementTouched,
     ]
   )
 
@@ -812,20 +1160,35 @@ export function SharedTransitionProvider({
                 dimColor={dimColor}
                 scrimColor={scrimColor}
                 onCloneLayout={cloneLaidOut}
+                onPictureLoad={pictureLoaded}
+                onPictureError={pictureFailed}
               />
             </FullWindowOverlay>
           ) : (
             <OverlayHost
-                transitions={transitions}
-                dimColor={dimColor}
-                scrimColor={scrimColor}
-                onCloneLayout={cloneLaidOut}
-              />
+              transitions={transitions}
+              dimColor={dimColor}
+              scrimColor={scrimColor}
+              onCloneLayout={cloneLaidOut}
+              onPictureLoad={pictureLoaded}
+              onPictureError={pictureFailed}
+            />
           )}
           {debug ? <DebugHud /> : null}
         </Portal>
       </Host>
     </SharedTransitionContext.Provider>
+  )
+}
+
+// `snapshot` is on but react-native-view-shot isn't installed. Warned once, in development.
+let warnedNoViewShot = false
+function warnNoViewShot() {
+  if (!__DEV__ || warnedNoViewShot) return
+  warnedNoViewShot = true
+  // eslint-disable-next-line no-console
+  console.warn(
+    'react-native-shared-transitions: <SharedTransitionProvider snapshot> needs react-native-view-shot, which is not installed, so the clone re-renders the content instead.'
   )
 }
 

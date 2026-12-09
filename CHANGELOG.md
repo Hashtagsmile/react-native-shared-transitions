@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Snapshot mode**, opt-in: `<SharedTransitionProvider snapshot>`. With `react-native-view-shot`
+  installed (an optional peer dependency, loaded only when `snapshot` is on; Expo Go includes it), the
+  clone draws pictures of the card and the hero instead of a second copy of their content. Images
+  that decode a few frames late or fade in, and videos that start over, no longer show in the morph.
+  - The card is pictured as a finger goes down on it, or at `begin`. The morph starts once the clone
+    has drawn the picture, instead of after a fixed three frames; if it isn't drawn within 150 ms of
+    when the morph could start, the clone draws the card's content, as before.
+  - The hero is pictured as a finger goes down on it, for a swipe, and when the back button is
+    pressed (waiting at most 100 ms). Until the picture is drawn, the clone draws the hero's content.
+  - Pictures are PNG files, so rounded corners stay see-through, and are deleted when the transition
+    ends. As the morph grows the card's picture, it spills just past the clone, so the card's own
+    rounded corners, scaled up with it, stay outside the clone's. Without `react-native-view-shot`, `snapshot` warns once in development and changes nothing.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

@@ -85,6 +85,8 @@ export function SharedElement({
     isEnabled: () => enabledRef.current,
     isReady: () => readyRef.current,
     onDismissStart: () => onDismissStartRef.current?.(),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    getView: () => (aref as any).current,
   }).current
 
   // Register / unregister with the provider.
@@ -123,7 +125,14 @@ export function SharedElement({
   }))
 
   return (
-    <Animated.View ref={aref} collapsable={false} style={[style, animatedStyle]}>
+    <Animated.View
+      ref={aref}
+      collapsable={false}
+      style={[style, animatedStyle]}
+      // In snapshot mode the provider pictures the element as a finger goes
+      // down on it, ahead of the transition the touch may start.
+      onTouchStart={controller ? () => controller.elementTouched(handle) : undefined}
+    >
       {children}
     </Animated.View>
   )

@@ -40,6 +40,9 @@ of its own, and plugs into **Expo Router** and **React Navigation**.
 - **No flicker.** The morph cross-fades from the card's content to the hero's, spread over the
   growth, and hands over to the real screen with a short fade, so differences blend instead of
   popping. A hero can hold the morph back until its image has loaded.
+- **Snapshot mode, optional.** With `react-native-view-shot` installed, the morph can draw pictures
+  of the card and the hero instead of a second copy of their content, so images that load late or
+  fade in, and videos, can't show in it.
 - **Expo Router, React Navigation or any navigator.** Each has an adapter that navigates and goes
   back for you; for anything else there's a small imperative API.
 - **Safe fallback.** With no matching hero on the next screen, or with Reduce Motion on, it's a
@@ -65,6 +68,7 @@ want the same transition on Android.
 - `expo-router` 3 or later, only for the `react-native-shared-transitions/expo-router` entry
 - `@react-navigation/native` 6 or later, only for the `react-native-shared-transitions/react-navigation`
   entry
+- `react-native-view-shot` 3.8 or later, only for the provider's `snapshot` mode. Expo Go includes it.
 
 Developed and tested with Expo SDK 54 (React Native 0.81, Reanimated 4.1, Gesture Handler 2.28).
 
@@ -350,7 +354,41 @@ content makes the morph invisible.
 
 The clone draws its own copy of the card's content, so turn off any fade-in on images inside shared
 elements (such as expo-image's `transition`): the copy can fade in again while the morph starts, and
-show as a faint ghost.
+show as a faint ghost. Or use snapshot mode, below.
+
+### Snapshot mode
+
+The clone draws a second copy of the card's and the hero's content. Anything that loads or moves on
+its own can show in that copy: an image that decodes a few frames late or fades in, a video that
+starts over, a carousel back on its first slide. With `react-native-view-shot` installed, `snapshot`
+makes the clone draw pictures of them instead:
+
+```sh
+npx expo install react-native-view-shot
+```
+
+```tsx
+<SharedTransitionProvider snapshot>
+```
+
+- The card is pictured as a finger goes down on it, or at `begin` without a touch. The card stays on
+  screen until the clone has drawn the picture; if it isn't drawn 150 ms after the morph could
+  start, the clone draws the card's content instead.
+- The hero is pictured as a finger goes down on it, for a swipe, and when the back button is
+  pressed, which waits at most 100 ms for it. Until the picture is drawn, the clone draws the hero's
+  content.
+- On the way in, the clone still draws the hero's content: the hero is hidden while it mounts, and
+  iOS can't picture a hidden view.
+- The pictures are PNG files, so rounded corners stay see-through. They are deleted when the
+  transition ends.
+- Without `react-native-view-shot`, `snapshot` warns once in development and changes nothing.
+
+A picture is a still: a playing video holds the frame pictured. On Android, a video drawn in a
+`SurfaceView`, expo-video's default, pictures as empty; give it `surfaceType="textureView"`. Android
+also takes longer to picture a full-screen hero (about 330 ms on an emulator, encoding the PNG) than
+the back button waits, so the back button then starts from the hero's content, as without snapshot
+mode. The card's picture from the way in is used on the way back, so a change to the card while the
+detail is open doesn't show in the flight home.
 
 ## With React Navigation
 
@@ -458,6 +496,7 @@ overlay above the screens.
 | `dimColor` | `string` | none | A backdrop color that fades in behind the morph, such as `'rgba(0,0,0,0.4)'`. |
 | `scrimColor` | `string` | `'#000'` | The backdrop behind the photo while it's dragged to close: the page fades into it, and it lifts as the photo flies home. It reaches 85% opacity. `'#fff'` for a white one, `'transparent'` for none; a color with its own alpha is lighter still. |
 | `debug` | `boolean` | `false` | Logs transition events to the console and shows them on screen, in development. Off, the library logs nothing. |
+| `snapshot` | `boolean` | `false` | Draws pictures of the card and the hero, taken with `react-native-view-shot`, instead of a second copy of their content. See [Snapshot mode](#snapshot-mode). |
 
 ### `<SharedElement>`
 
