@@ -10,14 +10,17 @@ import { draggedRadius, draggedRect, scrimOpacity } from './dragDismiss'
  * the source rect to the target rect as `progress` animates 0→1. Sits in a Portal
  * above the whole app; never intercepts touches. An optional `dimColor` backdrop
  * darkens the background as the card expands (and brightens back on dismiss).
+ * `scrimColor` is the backdrop behind a hero held by a swipe.
  */
 export function OverlayHost({
   transitions,
   dimColor,
+  scrimColor,
   onCloneLayout,
 }: {
   transitions: Transition[]
   dimColor?: string
+  scrimColor: string
   /** A clone laid out: its content is about to be drawn (see the provider's cloneLaidOut). */
   onCloneLayout: (key: number) => void
 }) {
@@ -25,7 +28,13 @@ export function OverlayHost({
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {transitions.map((t) => (
-        <Clone key={t.key} transition={t} dimColor={dimColor} onLayout={onCloneLayout} />
+        <Clone
+          key={t.key}
+          transition={t}
+          dimColor={dimColor}
+          scrimColor={scrimColor}
+          onLayout={onCloneLayout}
+        />
       ))}
     </View>
   )
@@ -34,10 +43,12 @@ export function OverlayHost({
 function Clone({
   transition,
   dimColor,
+  scrimColor,
   onLayout,
 }: {
   transition: Transition
   dimColor?: string
+  scrimColor: string
   onLayout: (key: number) => void
 }) {
   const {
@@ -50,6 +61,7 @@ function Clone({
     progress,
     cloneOpacity,
     drag,
+    closing,
   } = transition
 
   // Until a target is claimed, morph endpoints are both the source rect (no movement).
@@ -82,18 +94,20 @@ function Clone({
     }
   })
 
-  // Dark behind the hero while a swipe holds it, lifting as it flies home.
+  // Behind the hero while a swipe holds it (dark by default), lifting as it
+  // flies home.
   const scrimStyle = useAnimatedStyle(() => ({
     opacity: scrimOpacity(drag.amount.value, progress.value),
   }))
 
-  // The target fades in over the source, then the source fades out under it
-  // (see crossfadeOpacities). Opacity only: scaling the content would distort it.
+  // The target fades in over the source, then the source fades out under it,
+  // eased so the change of look spreads over the morph (see
+  // crossfadeOpacities). Opacity only: scaling the content would distort it.
   const sourceLayerStyle = useAnimatedStyle(() => ({
-    opacity: crossfadeOpacities(progress.value).source,
+    opacity: crossfadeOpacities(progress.value, closing.value === 1).source,
   }))
   const targetLayerStyle = useAnimatedStyle(() => ({
-    opacity: crossfadeOpacities(progress.value).target,
+    opacity: crossfadeOpacities(progress.value, closing.value === 1).target,
   }))
 
   // Backdrop dims in as the card expands, and out again as it settles/dismisses.
@@ -106,7 +120,11 @@ function Clone({
 
   return (
     <>
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]} />
+      <Animated.View
+        testID="shared-transition-scrim"
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { backgroundColor: scrimColor }, scrimStyle]}
+      />
       {dimColor ? (
         <Animated.View
           pointerEvents="none"
@@ -123,7 +141,10 @@ function Clone({
           {sourceNode}
         </Animated.View>
         {targetNode ? (
-          <Animated.View style={[StyleSheet.absoluteFill, targetLayerStyle]}>
+          <Animated.View
+            testID="shared-transition-clone-target"
+            style={[StyleSheet.absoluteFill, targetLayerStyle]}
+          >
             {targetNode}
           </Animated.View>
         ) : null}
@@ -133,7 +154,6 @@ function Clone({
 }
 
 const styles = StyleSheet.create({
-  scrim: { backgroundColor: '#000' },
   clone: {
     position: 'absolute',
     overflow: 'hidden',

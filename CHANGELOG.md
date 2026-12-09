@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-09
+
+### Added
+- **`scrimColor` on `SharedTransitionProvider`**: the color of the backdrop behind a photo dragged to
+  close. Default `'#000'`, as before; `'#fff'` gives a white one, `'transparent'` none.
+
+### Fixed
+- **The card's look no longer snaps to the hero's at the start of a morph.** The clone's cross-fade
+  ran linearly over the first half of the morph's progress, which the spring covers in about 95 ms,
+  so a card that looks different from its hero (a darkened product shot against a hero on white)
+  changed within a frame or two of the tap. It is now eased: the hero's look is at 0.2 at 100 ms and
+  0.9 at 200 ms, coming in as the clone grows. Closing mirrors it, so the card's look comes in as the
+  clone lands, for the back button and a swipe alike. The clone still always covers its box.
+
 ## [0.4.0] - 2026-12-08
 
 ### Changed
@@ -197,7 +211,8 @@ First release.
 - Distinct `zoom`/`containerTransform` quality tiers and a `@react-navigation`-core adapter are
   planned for upcoming releases.
 
-[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.2.0...v0.3.0
