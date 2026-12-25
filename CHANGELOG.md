@@ -6,6 +6,26 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
+### Added
+- **`ZoomScreen`**, a ready-made detail screen, from the `/expo-router` and `/react-navigation`
+  entries and the main one. It draws the screen's background, fades the page in and out with the
+  morph, scrolls it, and closes on a swipe down on the hero, so a detail screen no longer wires
+  `useSharedElementDismiss` by hand:
+  `<ZoomScreen id><ZoomScreen.Hero>…</ZoomScreen.Hero>…</ZoomScreen>`. `overlay` takes fixed content
+  such as a back button, `ZoomScreen.DragArea` wraps a hero carousel, and `useZoomScreen()` gives the
+  components inside it the screen's state. The hook is unchanged and still there for a layout of your
+  own.
+- **`close` from `useSharedElementDismiss`**, for a close button: it plays the reverse morph, then
+  `onClose`.
+
+### Fixed
+- **Going back from a detail scrolled past its hero** no longer flies the hero in from above the
+  screen. With less than a quarter of the hero on screen, the whole page shrinks into the card
+  instead, rounding to the card's corners and fading out as it lands. `contentStyle` and
+  `backgroundStyle` from `useSharedElementDismiss` carry it, so a hand-wired screen gets it too.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added
@@ -211,7 +231,8 @@ First release.
 - Distinct `zoom`/`containerTransform` quality tiers and a `@react-navigation`-core adapter are
   planned for upcoming releases.
 
-[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Hashtagsmile/react-native-shared-transitions/compare/v0.3.0...v0.3.1

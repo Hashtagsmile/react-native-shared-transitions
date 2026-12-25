@@ -4,17 +4,21 @@
 // Node. We only need a handful of APIs for unit tests, so mock them directly.
 jest.mock('react-native-reanimated', () => {
   const React = require('react')
-  const { View } = require('react-native')
+  const { ScrollView, View } = require('react-native')
 
   const makeSV = (v) => ({ value: v })
   const AnimatedView = React.forwardRef((props, ref) =>
     React.createElement(View, { ...props, ref })
+  )
+  const AnimatedScrollView = React.forwardRef((props, ref) =>
+    React.createElement(ScrollView, { ...props, ref })
   )
 
   return {
     __esModule: true,
     default: {
       View: AnimatedView,
+      ScrollView: AnimatedScrollView,
       createAnimatedComponent: (C) => C,
     },
     useSharedValue: (v) => {
@@ -30,6 +34,8 @@ jest.mock('react-native-reanimated', () => {
     },
     // A handler object Animated.ScrollView would take as onScroll; never called here.
     useAnimatedScrollHandler: () => ({}),
+    // What a GestureDetector takes its worklet callbacks through; never fired here.
+    useEvent: () => () => {},
     makeMutable: (v) => makeSV(v),
     useAnimatedRef: () => React.useRef(null),
     // No UI thread under Jest: measure() finds nothing, so the library falls

@@ -352,6 +352,48 @@ describe('the flight home', () => {
     expect(c().getPhase('a')).toBe('dismissing')
   })
 
+  it('shrinks the page into the card, with no flight, when the hero is scrolled out of view', async () => {
+    const screen = renderProvider()
+    const card = element('a', 'card')
+    const hero = element('a', 'hero')
+    await openAndLand(screen, card.handle, hero.handle)
+    expect(card.handle.hidden.value).toBe(1)
+    // The detail is scrolled down: its hero is above the top of the screen.
+    ;(hero.handle.measure as jest.Mock).mockResolvedValue({ x: 0, y: -400, width: 100, height: 100 })
+    const onClose = jest.fn()
+    act(() => screen.c().dismiss('a', onClose))
+    nextFrame()
+    await flush()
+    nextFrame()
+    nextFrame()
+    // No clone takes the hero's place; the card is back at once.
+    expect(hero.handle.hidden.value).toBe(0)
+    expect(card.handle.hidden.value).toBe(0)
+    // The page is told to shrink into the card, where it was just measured.
+    const collapse = screen.c().getCollapse('a')!
+    const cardRect = await (card.handle.measure as jest.Mock).mock.results.at(-1)!.value
+    expect(collapse.on.value).toBe(1)
+    expect({
+      x: collapse.x.value,
+      y: collapse.y.value,
+      width: collapse.width.value,
+      height: collapse.height.value,
+    }).toEqual(cardRect)
+    finishAnimations()
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('leaves the page in place for a close with the hero in view', async () => {
+    const screen = renderProvider()
+    await openAndLand(screen, element('a', 'card').handle, element('a', 'hero').handle)
+    act(() => screen.c().dismiss('a'))
+    nextFrame()
+    await flush()
+    nextFrame()
+    nextFrame()
+    expect(screen.c().getCollapse('a')!.on.value).toBe(0)
+  })
+
   // The opacity the clone draws its hero layer with now.
   function heroLayerOpacity(screen: Screen) {
     const layers = screen.getAllByTestId('shared-transition-clone-target')

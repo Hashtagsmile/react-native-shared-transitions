@@ -18,6 +18,12 @@ import {
   dragScale,
   pageTransform,
 } from './internal/dragDismiss'
+import {
+  collapseOpacity,
+  collapseRadius,
+  collapseScale,
+  collapseTransform,
+} from './internal/pageCollapse'
 
 // A swipe let go short of the threshold: the hero settles back.
 const RELEASE_SPRING = {
@@ -103,6 +109,8 @@ export interface UseSharedElementDismissOptions {
  *   call it from your own handler. Passing `scrollHandler` there throws
  *   "undefined is not a function" on every scroll event.
  *
+ * `close` is for a close button: it plays the reverse morph, then `onClose`.
+ *
  * On Android, call `handleBackPress` from a `BackHandler` listener that is
  * registered only while this screen is focused, so the back button plays the
  * reverse morph too. The hook from `react-native-shared-transitions/expo-router`
@@ -120,6 +128,7 @@ export function useSharedElementDismiss(
 
   const progress = controller?.getProgress(id) ?? null
   const drag = controller?.getDrag(id) ?? null
+  const collapse = controller?.getCollapse(id) ?? null
 
   // Whether the hero is under the finger: the page's scroll views hold still
   // meanwhile (`scrollEnabled`).
@@ -155,6 +164,12 @@ export function useSharedElementDismiss(
     controller.dismiss(id, () => onCloseRef.current?.())
     return true
   }, [controller, id])
+
+  // For a close button: the reverse morph, then `onClose`; when no morph is
+  // open (a plain navigation), `onClose` right away.
+  const close = React.useCallback(() => {
+    if (!handleBackPress()) onCloseRef.current?.()
+  }, [handleBackPress])
 
   // Where the current touch went down, and whether the pan has already taken it
   // or let it go: the decision is made once per touch.
@@ -277,8 +292,31 @@ export function useSharedElementDismiss(
   // morph would land on the wrong spot. So it follows a drag only once the hero
   // has been measured where it rests (`follow`, see the provider's
   // prepareDismiss), and the morphs at either end see it in place.
+  // The one other time it moves is a close with the hero scrolled out of view:
+  // no hero flies home then, and the whole page shrinks into the card (see
+  // internal/pageCollapse), clipped to the card's rounded corners as it lands.
   const contentStyle = useAnimatedStyle(() => {
     if (!progress) return { opacity: 1 }
+    if (collapse && collapse.on.value === 1) {
+      const p = progress.value
+      const scale = collapseScale(collapse.width.value, screenWidth, p)
+      return {
+        opacity: collapseOpacity(p),
+        overflow: 'hidden' as const,
+        borderRadius: collapseRadius(collapse.radius.value, scale, p),
+        transform: collapseTransform(
+          {
+            x: collapse.x.value,
+            y: collapse.y.value,
+            width: collapse.width.value,
+            height: collapse.height.value,
+          },
+          screenWidth,
+          screenHeight,
+          p
+        ),
+      }
+    }
     const shown = interpolate(progress.value, [0.65, 1], [0, 1], Extrapolation.CLAMP)
     if (!drag) return { opacity: shown }
     return {
@@ -297,12 +335,33 @@ export function useSharedElementDismiss(
   // The screen's own background layer: fades in with the morph and out on
   // dismiss, so the see-through screen reveals the previous one smoothly. Under
   // a swipe it stays put, and fades a little after the content (60–140 pt), so
-  // the text fades over it rather than over the feed.
-  const backgroundStyle = useAnimatedStyle(() => ({
-    opacity: progress
-      ? progress.value * (1 - (drag ? dragBackgroundAmount(drag.y.value) : 0))
-      : 1,
-  }))
+  // the text fades over it rather than over the feed. When the page shrinks
+  // into the card (see contentStyle), it shrinks with it.
+  const backgroundStyle = useAnimatedStyle(() => {
+    if (!progress) return { opacity: 1 }
+    if (collapse && collapse.on.value === 1) {
+      const p = progress.value
+      const scale = collapseScale(collapse.width.value, screenWidth, p)
+      return {
+        opacity: collapseOpacity(p),
+        borderRadius: collapseRadius(collapse.radius.value, scale, p),
+        transform: collapseTransform(
+          {
+            x: collapse.x.value,
+            y: collapse.y.value,
+            width: collapse.width.value,
+            height: collapse.height.value,
+          },
+          screenWidth,
+          screenHeight,
+          p
+        ),
+      }
+    }
+    return {
+      opacity: progress.value * (1 - (drag ? dragBackgroundAmount(drag.y.value) : 0)),
+    }
+  })
 
   return {
     gesture,
@@ -313,5 +372,6 @@ export function useSharedElementDismiss(
     contentStyle,
     backgroundStyle,
     handleBackPress,
+    close,
   }
 }

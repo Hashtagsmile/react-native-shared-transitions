@@ -33,9 +33,10 @@ npm.
 │       │   ├── context.tsx                 # SharedTransitionProvider + transition stack
 │       │   ├── SharedElement.tsx           # The source/target primitive
 │       │   ├── useSharedTransition.ts      # Hooks (imperative API + swipe-to-dismiss)
+│       │   ├── ZoomScreen.tsx              # The ready-made detail screen
 │       │   ├── internal/                   # Overlay host, measuring, what the adapters share
-│       │   ├── expo-router/                # Expo Router adapter (<Link.Zoom>)
-│       │   └── react-navigation/           # React Navigation adapter (<LinkZoom>)
+│       │   ├── expo-router/                # Expo Router adapter (<Link.Zoom>, ZoomScreen)
+│       │   └── react-navigation/           # React Navigation adapter (<LinkZoom>, ZoomScreen)
 │       └── lib/                            # Built by react-native-builder-bob (ESM + types), not committed
 ├── apps/
 │   └── expo-shared-transitions-example/    # Expo Router example (feed → detail → deeper)

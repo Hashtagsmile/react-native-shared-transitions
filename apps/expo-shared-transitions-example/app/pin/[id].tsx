@@ -1,12 +1,10 @@
 import { useState } from 'react'
 import { View, Text, Image, Pressable, Dimensions, ScrollView, StyleSheet } from 'react-native'
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useLocalSearchParams } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import Animated from 'react-native-reanimated'
-import { GestureDetector } from 'react-native-gesture-handler'
-import { SharedElement, useSharedTransition } from 'react-native-shared-transitions'
-import { Link, useSharedElementDismiss } from 'react-native-shared-transitions/expo-router'
+import { SharedElement } from 'react-native-shared-transitions'
+import { Link, ZoomScreen, useZoomScreen } from 'react-native-shared-transitions/expo-router'
 import { getPin, relatedTo, imageUri, avatarUri, formatSaves } from '../../data/pins'
 
 const GAP = 8
@@ -17,22 +15,9 @@ const COL = (width - GAP * 3) / 2
 export default function PinDetail() {
   const params = useLocalSearchParams<{ id: string }>()
   const id = String(params.id)
-  const router = useRouter()
   const insets = useSafeAreaInsets()
   const pin = getPin(id)
-  const sharedId = `pin-${id}`
-
-  // From /expo-router: closes with router.back(), and Android's back button
-  // plays the reverse morph too.
-  const { gesture, scrollGesture, scrollHandler, scrollEnabled, contentStyle, backgroundStyle } =
-    useSharedElementDismiss(sharedId)
-  const { dismiss } = useSharedTransition()
   const related = relatedTo(id)
-  const close = () => dismiss(sharedId, () => router.back())
-  // A hero carousel: the pin's photo, then two more. Every slide is a shared
-  // element with the pin's id, and only the one on screen is enabled, so a
-  // dismiss shrinks the photo you're looking at back into the card.
-  const [active, setActive] = useState(0)
 
   if (!pin) return null
 
@@ -46,107 +31,102 @@ export default function PinDetail() {
     ...related.slice(0, 2).map((p) => imageUri(p.seed, COL, Math.round(COL * p.ratio))),
   ]
 
+  // ZoomScreen (from /expo-router) draws the screen's background, fades the page
+  // in and out with the morph, scrolls it, and closes on a swipe down on the
+  // hero, with router.back() and Android's back button taken care of. The
+  // overlay is the fixed top chrome: it stays put while the page scrolls, and
+  // fades with it.
   return (
-    <View style={styles.screen}>
-      {/* The screen's own background: the route is presented see-through, and
-          this fades in with the morph and out on dismiss, so the card grows out
-          of the feed and the feed emerges as it shrinks back. */}
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.bg, backgroundStyle]} />
-      <Animated.View style={[styles.fill, contentStyle]}>
-        {/* scrollGesture + scrollHandler: a downward drag on the hero dismisses
-            at the top and scrolls otherwise, instead of racing the scroll view.
-            scrollEnabled holds the page still while the hero is dragged. */}
-        <GestureDetector gesture={scrollGesture}>
-          <Animated.ScrollView
-            onScroll={scrollHandler}
-            scrollEventThrottle={16}
-            scrollEnabled={scrollEnabled}
-            showsVerticalScrollIndicator={false}
-            bounces={false}
-            contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+    <ZoomScreen
+      id={`pin-${id}`}
+      backgroundColor="#fff"
+      scrollViewProps={{
+        showsVerticalScrollIndicator: false,
+        contentContainerStyle: { paddingBottom: insets.bottom + 24 },
+      }}
+      overlay={({ close }) => (
+        <>
+          <Pressable style={[styles.topBtn, { left: 12, top: insets.top + 8 }]} onPress={close} hitSlop={10}>
+            <Ionicons name="chevron-back" size={24} color="#111" />
+          </Pressable>
+          <Pressable style={[styles.topBtn, { right: 12, top: insets.top + 8 }]} hitSlop={10}>
+            <Ionicons name="ellipsis-horizontal" size={22} color="#111" />
+          </Pressable>
+        </>
+      )}
+    >
+      <HeroCarousel photos={photos} height={heroH} />
+
+      <View style={styles.body}>
+        {/* Action bar */}
+        <View style={styles.actions}>
+          <View style={styles.actionsLeft}>
+            <Ionicons name="heart-outline" size={26} color="#111" />
+            <Ionicons name="chatbubble-outline" size={24} color="#111" />
+            <Ionicons name="share-social-outline" size={24} color="#111" />
+          </View>
+          <Pressable style={styles.saveBtn}>
+            <Text style={styles.saveTxt}>Save</Text>
+          </Pressable>
+        </View>
+
+        <Text style={styles.title}>{pin.title}</Text>
+        <Text style={styles.desc}>{pin.description}</Text>
+
+        {/* Author */}
+        <View style={styles.authorRow}>
+          <Image source={{ uri: avatarUri(pin.avatar) }} style={styles.avatar} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.authorName}>{pin.author}</Text>
+            <Text style={styles.authorSub}>{formatSaves(pin.saves)} saves</Text>
+          </View>
+          <Pressable style={styles.follow}>
+            <Text style={styles.followTxt}>Follow</Text>
+          </Pressable>
+        </View>
+
+        <Text style={styles.section}>More like this</Text>
+        <StaggeredRelated related={related} />
+      </View>
+    </ZoomScreen>
+  )
+}
+
+// A hero carousel: the pin's photo, then two more. A single photo would be a
+// <ZoomScreen.Hero>; with several, the carousel sits in a ZoomScreen.DragArea,
+// every slide is a shared element with the screen's id, and only the one on
+// screen is enabled, so a dismiss shrinks the photo you're looking at back into
+// the card.
+function HeroCarousel({ photos, height }: { photos: string[]; height: number }) {
+  const { id, scrollEnabled } = useZoomScreen()
+  const [active, setActive] = useState(0)
+  return (
+    <ZoomScreen.DragArea style={[styles.heroWrap, { height }]}>
+      <ScrollView
+        horizontal
+        pagingEnabled
+        scrollEnabled={scrollEnabled}
+        showsHorizontalScrollIndicator={false}
+        onMomentumScrollEnd={(e) => setActive(Math.round(e.nativeEvent.contentOffset.x / width))}
+      >
+        {photos.map((uri, i) => (
+          <SharedElement
+            key={uri}
+            id={id}
+            enabled={i === active}
+            borderRadius={0}
+            style={[styles.heroShared, { height }]}
           >
-            {/* Hero — the shared element + swipe-to-dismiss */}
-            <GestureDetector gesture={gesture}>
-              <View style={[styles.heroWrap, { height: heroH }]}>
-                <ScrollView
-                  horizontal
-                  pagingEnabled
-                  scrollEnabled={scrollEnabled}
-                  showsHorizontalScrollIndicator={false}
-                  onMomentumScrollEnd={(e) =>
-                    setActive(Math.round(e.nativeEvent.contentOffset.x / width))
-                  }
-                >
-                  {photos.map((uri, i) => (
-                    <SharedElement
-                      key={uri}
-                      id={sharedId}
-                      enabled={i === active}
-                      borderRadius={0}
-                      style={[styles.heroShared, { height: heroH }]}
-                    >
-                      <Image
-                        source={{ uri }}
-                        style={styles.fill}
-                        resizeMode="cover"
-                      />
-                    </SharedElement>
-                  ))}
-                </ScrollView>
-                <View pointerEvents="none" style={styles.dots}>
-                  {photos.map((uri, i) => (
-                    <View key={uri} style={[styles.dot, i === active && styles.dotActive]} />
-                  ))}
-                </View>
-              </View>
-            </GestureDetector>
-
-            <View style={styles.body}>
-              {/* Action bar */}
-              <View style={styles.actions}>
-                <View style={styles.actionsLeft}>
-                  <Ionicons name="heart-outline" size={26} color="#111" />
-                  <Ionicons name="chatbubble-outline" size={24} color="#111" />
-                  <Ionicons name="share-social-outline" size={24} color="#111" />
-                </View>
-                <Pressable style={styles.saveBtn}>
-                  <Text style={styles.saveTxt}>Save</Text>
-                </Pressable>
-              </View>
-
-              <Text style={styles.title}>{pin.title}</Text>
-              <Text style={styles.desc}>{pin.description}</Text>
-
-              {/* Author */}
-              <View style={styles.authorRow}>
-                <Image source={{ uri: avatarUri(pin.avatar) }} style={styles.avatar} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.authorName}>{pin.author}</Text>
-                  <Text style={styles.authorSub}>{formatSaves(pin.saves)} saves</Text>
-                </View>
-                <Pressable style={styles.follow}>
-                  <Text style={styles.followTxt}>Follow</Text>
-                </Pressable>
-              </View>
-
-              <Text style={styles.section}>More like this</Text>
-              <StaggeredRelated related={related} />
-            </View>
-          </Animated.ScrollView>
-        </GestureDetector>
-      </Animated.View>
-
-      {/* Fixed top chrome — stays put while the content scrolls; fades with the
-          page so it doesn't float over the feed at the start or end. */}
-      <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, contentStyle]}>
-        <Pressable style={[styles.topBtn, { left: 12, top: insets.top + 8 }]} onPress={close} hitSlop={10}>
-          <Ionicons name="chevron-back" size={24} color="#111" />
-        </Pressable>
-        <Pressable style={[styles.topBtn, { right: 12, top: insets.top + 8 }]} hitSlop={10}>
-          <Ionicons name="ellipsis-horizontal" size={22} color="#111" />
-        </Pressable>
-      </Animated.View>
-    </View>
+            <Image source={{ uri }} style={styles.fill} resizeMode="cover" />
+          </SharedElement>
+        ))}
+      </ScrollView>
+      <View pointerEvents="none" style={styles.dots}>
+        {photos.map((uri, i) => (
+          <View key={uri} style={[styles.dot, i === active && styles.dotActive]} />
+        ))}
+      </View>
+    </ZoomScreen.DragArea>
   )
 }
 
@@ -183,9 +163,6 @@ function StaggeredRelated({ related }: { related: ReturnType<typeof relatedTo> }
 }
 
 const styles = StyleSheet.create({
-  // Transparent: the route is presented see-through and `bg` is the background.
-  screen: { flex: 1, backgroundColor: 'transparent' },
-  bg: { backgroundColor: '#fff' },
   fill: { flex: 1, width: '100%', height: '100%' },
   // No placeholder color: it would fade in as a grey box around the growing card.
   heroWrap: { width },

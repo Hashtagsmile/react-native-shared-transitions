@@ -1,5 +1,5 @@
 import React from 'react'
-import { AccessibilityInfo, Platform, StyleSheet } from 'react-native'
+import { AccessibilityInfo, Dimensions, Platform, StyleSheet } from 'react-native'
 import { Host, Portal } from 'react-native-portalize'
 import { FullWindowOverlay } from 'react-native-screens'
 import Animated, {
@@ -15,6 +15,8 @@ import type { Rect, SharedElementHandle, SharedTransitionConfig } from './types'
 import { OverlayHost } from './internal/OverlayHost'
 import { DebugHud } from './internal/DebugHud'
 import { logEvent, fmtRect } from './internal/debug'
+import { MIN_SHARE_TO_FLY, shareOnScreen } from './internal/onScreen'
+import { makeCollapse, type CollapseValues } from './internal/pageCollapse'
 
 /**
  * `closed`: the reverse morph has landed and the clone is fading out over the
@@ -77,6 +79,8 @@ export interface Transition {
    * then runs its closing curve (see crossfadeOpacities).
    */
   closing: SharedValue<number>
+  /** The page shrinking into the card, for a close with the hero out of view. */
+  collapse: CollapseValues
   phase: TransitionPhase
   /** The clone's own render of the card: just mounted, laid out, or drawn (see cloneLaidOut). */
   clone: 'new' | 'laidOut' | 'drawn'
@@ -93,6 +97,8 @@ export interface SharedTransitionController {
   getProgress: (id: string) => SharedValue<number> | null
   /** The drag values of the latest transition for `id`, for its swipe-to-dismiss. */
   getDrag: (id: string) => DragValues | null
+  /** The page-collapse values of the latest transition for `id` (see internal/pageCollapse). */
+  getCollapse: (id: string) => CollapseValues | null
   /** A finger went down on the hero: measure it where it rests, before a drag moves it. */
   prepareDismiss: (id: string) => void
   beginDismiss: (id: string) => void
@@ -170,6 +176,28 @@ function takeOver(elementHidden: SharedValue<number> | null, cloneOpacity: Share
     'worklet'
     cloneOpacity.value = 1
     if (elementHidden) elementHidden.value = 1
+  })()
+}
+
+/**
+ * Has the page shrink into the transition's card, which shows at once: there
+ * is no clone to hand over from. The card's rect is measured from the
+ * overlay's corner, the screen's corner for a provider at the root. Without a
+ * rect there is nowhere to shrink to, and the page just fades out.
+ */
+function collapseInto(t: Transition) {
+  const { collapse, sourceRect: card, radiusFrom } = t
+  const cardHidden = t.source.hidden
+  runOnUI(() => {
+    'worklet'
+    cardHidden.value = 0
+    if (!card) return
+    collapse.x.value = card.x
+    collapse.y.value = card.y
+    collapse.width.value = card.width
+    collapse.height.value = card.height
+    collapse.radius.value = radiusFrom
+    collapse.on.value = 1
   })()
 }
 
@@ -426,6 +454,7 @@ export function SharedTransitionProvider({
         cloneOpacity: makeMutable(1),
         drag: makeDrag(),
         closing: makeMutable(0),
+        collapse: makeCollapse(),
         phase: 'pending',
         clone: 'new',
         waits: {},
@@ -576,6 +605,11 @@ export function SharedTransitionProvider({
   const getDrag = React.useCallback((id: string) => {
     const t = [...transitionsRef.current].reverse().find((x) => x.id === id)
     return t ? t.drag : null
+  }, [])
+
+  const getCollapse = React.useCallback((id: string) => {
+    const t = [...transitionsRef.current].reverse().find((x) => x.id === id)
+    return t ? t.collapse : null
   }, [])
 
   // At the start of a dismiss, the clone must show the destination as it is
@@ -732,7 +766,16 @@ export function SharedTransitionProvider({
       }
       const run = () => {
         if (!transitionsRef.current.includes(t)) return
-        takeOver(t.target?.hidden ?? null, t.cloneOpacity)
+        // A hero scrolled out of view has nowhere on screen to fly home from:
+        // the clone would come in from beyond the screen's edge. The whole
+        // page shrinks into the card instead (see internal/pageCollapse), and
+        // the card shows at once, under it.
+        const heroInView =
+          !wasOpen ||
+          !t.targetRect ||
+          shareOnScreen(t.targetRect, Dimensions.get('window').height) >= MIN_SHARE_TO_FLY
+        if (heroInView) takeOver(t.target?.hidden ?? null, t.cloneOpacity)
+        else collapseInto(t)
         t.progress.value = withSpring(0, MORPH_SPRING, (finished) => {
           'worklet'
           if (finished) runOnJS(finish)()
@@ -760,6 +803,7 @@ export function SharedTransitionProvider({
       claimTarget,
       getProgress,
       getDrag,
+      getCollapse,
       prepareDismiss,
       beginDismiss,
       cancelDismiss,
@@ -777,6 +821,7 @@ export function SharedTransitionProvider({
       claimTarget,
       getProgress,
       getDrag,
+      getCollapse,
       prepareDismiss,
       beginDismiss,
       cancelDismiss,
