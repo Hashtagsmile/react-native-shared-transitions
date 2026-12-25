@@ -20,8 +20,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - **Going back from a detail scrolled past its hero** no longer flies the hero in from above the
-  screen. With less than a quarter of the hero on screen, the card shows at once and the detail
-  fades out over it.
+  screen. With less than a quarter of the hero on screen, the whole page shrinks into the card
+  instead, rounding to the card's corners and fading out as it lands. `contentStyle` and
+  `backgroundStyle` from `useSharedElementDismiss` carry it, so a hand-wired screen gets it too.
 
 ## [0.5.0] - 2026-12-09
 

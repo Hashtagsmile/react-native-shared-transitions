@@ -3,8 +3,8 @@ import type { Rect } from '../types'
 /**
  * The least of a hero that must be on screen for it to fly home (see
  * `shareOnScreen`). Under it, as on a detail scrolled down past its hero, the
- * flight would come in from beyond the screen's edge, so the screen fades out
- * over the card instead.
+ * flight would come in from beyond the screen's edge, so the whole page shrinks
+ * into the card instead (see internal/pageCollapse).
  */
 export const MIN_SHARE_TO_FLY = 0.25
 
