@@ -32,6 +32,8 @@ of its own, and plugs into **Expo Router** and **React Navigation**.
   and it flies home into its card, or drag it back up to stay.
   Inside a `ScrollView`, `FlashList` or `FlatList`, a downward drag closes the screen at the top and
   scrolls the content otherwise.
+- **Back from a scrolled page.** When the photo has scrolled out of view, the whole page shrinks
+  into its card instead.
 - **Android back button** plays the reverse morph too.
 - **Chains.** Cards on a detail screen open further details, and each one closes back into the card
   it came from.
@@ -178,6 +180,9 @@ during the morph instead of being cropped differently.
 The page is a scroll view: a downward drag on the hero closes the screen only when the content is
 at the top, and scrolls it otherwise. Style it with `scrollViewProps`, or pass `scroll={false}` for
 a page that doesn't scroll.
+
+Going back with the page scrolled down, there is no photo on screen to fly home, so the whole page
+shrinks into its card instead. That happens once less than a quarter of the photo is on screen.
 
 ### A back button
 
