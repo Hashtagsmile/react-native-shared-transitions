@@ -6,6 +6,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **`ZoomScreen`**, a ready-made detail screen, from the `/expo-router` and `/react-navigation`
+  entries and the main one. It draws the screen's background, fades the page in and out with the
+  morph, scrolls it, and closes on a swipe down on the hero, so a detail screen no longer wires
+  `useSharedElementDismiss` by hand:
+  `<ZoomScreen id><ZoomScreen.Hero>…</ZoomScreen.Hero>…</ZoomScreen>`. `overlay` takes fixed content
+  such as a back button, `ZoomScreen.DragArea` wraps a hero carousel, and `useZoomScreen()` gives the
+  components inside it the screen's state. The hook is unchanged and still there for a layout of your
+  own.
+- **`close` from `useSharedElementDismiss`**, for a close button: it plays the reverse morph, then
+  `onClose`.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

@@ -118,7 +118,7 @@ export default function RootLayout() {
 ```
 
 The detail screen has no animation of its own, so the morph is the only motion. It's transparent,
-so the feed stays visible while the card grows out of it; the screen draws its own background, which
+so the feed stays visible while the card grows out of it; `ZoomScreen` draws the screen's background, which
 fades in and out with the morph (step 3). `gestureEnabled: false` stops the native back swipe from
 competing with swipe-to-dismiss.
 
@@ -138,41 +138,31 @@ import { Link } from 'react-native-shared-transitions/expo-router'
 </Link.Zoom>
 ```
 
-### 3. Mark the hero on the detail screen
+### 3. Build the detail screen with `ZoomScreen`
 
-Give the hero the same `id` as the card:
+`ZoomScreen` is the detail screen: it draws the background, fades the page in and out with the
+morph, scrolls it, and closes on a swipe down on the hero. Give it the card's `id`, and mark the
+hero with `ZoomScreen.Hero`:
 
 ```tsx
 // app/pin/[id].tsx
-import { Image, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { Image, Text, useWindowDimensions } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
-import Animated from 'react-native-reanimated'
-import { GestureDetector } from 'react-native-gesture-handler'
-import { SharedElement } from 'react-native-shared-transitions'
-import { useSharedElementDismiss } from 'react-native-shared-transitions/expo-router'
+import { ZoomScreen } from 'react-native-shared-transitions/expo-router'
 
 export default function PinDetail() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { width } = useWindowDimensions()
   const pin = usePin(id) // your data
-  const { gesture, contentStyle, backgroundStyle } = useSharedElementDismiss(`pin-${id}`)
 
   return (
-    <View style={{ flex: 1 }}>
-      {/* The screen's background, faded in and out by the morph */}
-      <Animated.View
-        pointerEvents="none"
-        style={[StyleSheet.absoluteFill, { backgroundColor: '#fff' }, backgroundStyle]}
-      />
-      <Animated.View style={[{ flex: 1 }, contentStyle]}>
-        <GestureDetector gesture={gesture}>
-          <SharedElement id={`pin-${id}`} style={{ width, height: width * pin.aspectRatio }}>
-            <Image source={{ uri: pin.uri }} style={{ width: '100%', height: '100%' }} />
-          </SharedElement>
-        </GestureDetector>
-        {/* The rest of the detail screen */}
-      </Animated.View>
-    </View>
+    <ZoomScreen id={`pin-${id}`} backgroundColor="#fff">
+      <ZoomScreen.Hero style={{ width, height: width * pin.aspectRatio }}>
+        <Image source={{ uri: pin.uri }} style={{ width: '100%', height: '100%' }} />
+      </ZoomScreen.Hero>
+      <Text>{pin.title}</Text>
+      {/* The rest of the detail screen */}
+    </ZoomScreen>
   )
 }
 ```
@@ -180,99 +170,68 @@ export default function PinDetail() {
 Tapping the card now opens the detail screen with the morph. Swiping the hero down, or pressing
 Android's back button, plays it in reverse and then calls `router.back()`.
 
-`contentStyle` fades in the rest of the screen as the card lands. Under a swipe it moves and shrinks
-with the image, pinned under it, and fades out over the first 100 pt, so only the image is left over
-the feed; drag back up and it fades in again. Put anything fixed on top, such as a back button,
-under `contentStyle` too. Apply `contentStyle` and `backgroundStyle` to views that fill the screen.
-Give the hero the card's aspect ratio, so the image scales evenly during the morph instead of being
-cropped differently.
+The rest of the page fades in as the card lands. Under a swipe it moves and shrinks with the image,
+pinned under it, and fades out over the first 100 pt, so only the image is left over the feed; drag
+back up and it fades in again. Give the hero the card's aspect ratio, so the image scales evenly
+during the morph instead of being cropped differently.
 
-### When the detail screen scrolls
+The page is a scroll view: a downward drag on the hero closes the screen only when the content is
+at the top, and scrolls it otherwise. Style it with `scrollViewProps`, or pass `scroll={false}` for
+a page that doesn't scroll.
 
-Wrap the scroll view in a `GestureDetector` with `scrollGesture`, turn off bouncing, pass it
-`scrollEnabled`, and give the hook the scroll position. A downward drag on the hero then closes the
-screen only when the content is at the top, and scrolls it otherwise. Without this, the scroll view
-takes slow downward drags and the swipe does nothing. `scrollEnabled` is `false` while the image is
-under the finger, so the page holds still: without it, a drag that turns back up scrolls the page
-under the image. Pass it to a hero carousel's scroll view too.
+### A back button
 
-For a Reanimated `Animated.ScrollView`, pass `scrollHandler`:
+Put anything fixed on top, such as a back button, in `overlay`. It stays put while the page
+scrolls, and fades and moves with it. `close` plays the reverse morph and goes back:
 
 ```tsx
-const { gesture, scrollGesture, scrollHandler, scrollEnabled, contentStyle, backgroundStyle } =
-  useSharedElementDismiss(`pin-${id}`)
-
-<GestureDetector gesture={scrollGesture}>
-  <Animated.ScrollView
-    onScroll={scrollHandler}
-    scrollEventThrottle={16}
-    bounces={false}
-    scrollEnabled={scrollEnabled}
-  >
-    <GestureDetector gesture={gesture}>
-      <SharedElement id={`pin-${id}`} style={heroStyle}>{/* image */}</SharedElement>
-    </GestureDetector>
-    {/* The rest of the detail screen */}
-  </Animated.ScrollView>
-</GestureDetector>
-```
-
-For FlashList, FlatList and other lists that call `onScroll` themselves, pass `onScroll` instead.
-`scrollHandler` works only as the `onScroll` prop of a Reanimated component; a list that calls it as
-a function throws "undefined is not a function".
-
-```tsx
-import * as React from 'react'
-import { ScrollView, type ScrollViewProps } from 'react-native'
-import { FlashList } from '@shopify/flash-list'
-
-const { gesture, scrollGesture, onScroll, scrollEnabled } = useSharedElementDismiss(`pin-${id}`)
-
-// Keep it stable across renders, or the list remounts its scroll view.
-const renderScrollComponent = React.useMemo(
-  () =>
-    React.forwardRef<ScrollView, ScrollViewProps>((props, ref) => (
-      <GestureDetector gesture={scrollGesture}>
-        <ScrollView {...props} ref={ref} bounces={false} />
-      </GestureDetector>
-    )),
-  [scrollGesture]
-)
-
-<FlashList
-  data={related}
-  renderItem={renderItem}
-  onScroll={onScroll}
-  scrollEnabled={scrollEnabled}
-  renderScrollComponent={renderScrollComponent}
-  ListHeaderComponent={
-    <GestureDetector gesture={gesture}>
-      <SharedElement id={`pin-${id}`} style={heroStyle}>{/* image */}</SharedElement>
-    </GestureDetector>
-  }
-/>
+<ZoomScreen
+  id={`pin-${id}`}
+  overlay={({ close }) => (
+    <Pressable onPress={close} style={styles.backButton}>
+      <Text>Back</Text>
+    </Pressable>
+  )}
+>
+  {/* The hero and the page */}
+</ZoomScreen>
 ```
 
 ### A hero carousel
 
-Wrap every slide in a `SharedElement` with the hero's `id`, and enable only the one on screen. The
-destination follows the carousel: closing shrinks the photo you're looking at back into the card.
-There's no carousel component to adopt; this works with the one you have.
+Wrap the carousel in `ZoomScreen.DragArea` instead of using `ZoomScreen.Hero`, wrap every slide in
+a `SharedElement` with the screen's `id`, and enable only the one on screen. The destination
+follows the carousel: closing shrinks the photo you're looking at back into the card. There's no
+carousel component to adopt; this works with the one you have. `useZoomScreen` gives a component
+inside a `ZoomScreen` its `id`, and `scrollEnabled`, which holds the carousel still while the image
+is dragged.
 
 ```tsx
-const [active, setActive] = React.useState(0)
+import { SharedElement } from 'react-native-shared-transitions'
+import { ZoomScreen, useZoomScreen } from 'react-native-shared-transitions/expo-router'
 
-<ScrollView
-  horizontal
-  pagingEnabled
-  onMomentumScrollEnd={(e) => setActive(Math.round(e.nativeEvent.contentOffset.x / width))}
->
-  {photos.map((photo, i) => (
-    <SharedElement key={photo.id} id={`pin-${id}`} enabled={i === active} style={{ width, height: 480 }}>
-      <Image source={{ uri: photo.uri }} style={{ width: '100%', height: '100%' }} />
-    </SharedElement>
-  ))}
-</ScrollView>
+function HeroCarousel({ photos }: { photos: Photo[] }) {
+  const { id, scrollEnabled } = useZoomScreen()
+  const { width } = useWindowDimensions()
+  const [active, setActive] = React.useState(0)
+
+  return (
+    <ZoomScreen.DragArea>
+      <ScrollView
+        horizontal
+        pagingEnabled
+        scrollEnabled={scrollEnabled}
+        onMomentumScrollEnd={(e) => setActive(Math.round(e.nativeEvent.contentOffset.x / width))}
+      >
+        {photos.map((photo, i) => (
+          <SharedElement key={photo.id} id={id} enabled={i === active} style={{ width, height: 480 }}>
+            <Image source={{ uri: photo.uri }} style={{ width: '100%', height: '100%' }} />
+          </SharedElement>
+        ))}
+      </ScrollView>
+    </ZoomScreen.DragArea>
+  )
+}
 ```
 
 With a horizontal FlashList or FlatList, pass `extraData={active}` so the slides re-render when it
@@ -284,9 +243,10 @@ changes:
   pagingEnabled
   data={photos}
   extraData={active}
+  scrollEnabled={scrollEnabled}
   onMomentumScrollEnd={(e) => setActive(Math.round(e.nativeEvent.contentOffset.x / width))}
   renderItem={({ item, index }) => (
-    <SharedElement id={`pin-${id}`} enabled={index === active} style={{ width, height: 480 }}>
+    <SharedElement id={id} enabled={index === active} style={{ width, height: 480 }}>
       <Image source={{ uri: item.uri }} style={{ width: '100%', height: '100%' }} />
     </SharedElement>
   )}
@@ -305,9 +265,9 @@ for at most 250 ms, so the card doesn't grow into an empty box:
 ```tsx
 const [loaded, setLoaded] = React.useState(false)
 
-<SharedElement id={`pin-${id}`} ready={loaded} style={{ width, height: 480 }}>
+<ZoomScreen.Hero ready={loaded} style={{ width, height: 480 }}>
   <Image source={{ uri }} onLoad={() => setLoaded(true)} style={{ width: '100%', height: '100%' }} />
-</SharedElement>
+</ZoomScreen.Hero>
 ```
 
 Leave it out when the image is already cached, as it is when the card showed the same one.
@@ -390,7 +350,7 @@ import { LinkZoom } from 'react-native-shared-transitions/react-navigation'
 On the detail screen, everything is as in step 3 except the import:
 
 ```tsx
-import { useSharedElementDismiss } from 'react-native-shared-transitions/react-navigation'
+import { ZoomScreen } from 'react-native-shared-transitions/react-navigation'
 ```
 
 It goes back with `navigation.goBack()` when the reverse morph ends, and makes Android's back button
@@ -431,20 +391,132 @@ const { begin } = useSharedTransition()
 ```
 
 Present the detail screen as in step 1: transparent, with no animation of its own. On it, import
-`useSharedElementDismiss` from the main entry and pass `onClose`, which runs when the reverse morph
-ends:
+`ZoomScreen` from the main entry and pass `onClose`, which runs when the reverse morph ends:
 
 ```tsx
-import { useSharedElementDismiss } from 'react-native-shared-transitions'
+import { ZoomScreen } from 'react-native-shared-transitions'
 
-const { gesture, contentStyle, backgroundStyle, handleBackPress } = useSharedElementDismiss(
-  `pin-${id}`,
-  { onClose: () => goBack() } // your navigation
-)
+<ZoomScreen id={`pin-${id}`} onClose={() => goBack() /* your navigation */}>
+  {/* The hero and the page */}
+</ZoomScreen>
 ```
 
-For Android's back button, add `handleBackPress` as a `BackHandler` listener while the screen is
-focused. It plays the reverse morph and returns `true` when it takes the press.
+For Android's back button, add `useZoomScreen().handleBackPress` as a `BackHandler` listener while
+the screen is focused, from a component inside the `ZoomScreen`. It plays the reverse morph and
+returns `true` when it takes the press.
+
+## Wiring the detail screen yourself
+
+`ZoomScreen` is built on `useSharedElementDismiss`, which you can use directly when the screen
+needs a layout `ZoomScreen` doesn't give you. Import it from your navigator's entry, give the hero
+the same `id` as the card, and apply what it returns:
+
+```tsx
+// app/pin/[id].tsx
+import { Image, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { useLocalSearchParams } from 'expo-router'
+import Animated from 'react-native-reanimated'
+import { GestureDetector } from 'react-native-gesture-handler'
+import { SharedElement } from 'react-native-shared-transitions'
+import { useSharedElementDismiss } from 'react-native-shared-transitions/expo-router'
+
+export default function PinDetail() {
+  const { id } = useLocalSearchParams<{ id: string }>()
+  const { width } = useWindowDimensions()
+  const pin = usePin(id) // your data
+  const { gesture, contentStyle, backgroundStyle } = useSharedElementDismiss(`pin-${id}`)
+
+  return (
+    <View style={{ flex: 1 }}>
+      {/* The screen's background, faded in and out by the morph */}
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { backgroundColor: '#fff' }, backgroundStyle]}
+      />
+      <Animated.View style={[{ flex: 1 }, contentStyle]}>
+        <GestureDetector gesture={gesture}>
+          <SharedElement id={`pin-${id}`} style={{ width, height: width * pin.aspectRatio }}>
+            <Image source={{ uri: pin.uri }} style={{ width: '100%', height: '100%' }} />
+          </SharedElement>
+        </GestureDetector>
+        {/* The rest of the detail screen */}
+      </Animated.View>
+    </View>
+  )
+}
+```
+
+Put anything fixed on top, such as a back button, under `contentStyle` too. Apply `contentStyle`
+and `backgroundStyle` to views that fill the screen.
+
+### When that screen scrolls
+
+Wrap the scroll view in a `GestureDetector` with `scrollGesture`, turn off bouncing, pass it
+`scrollEnabled`, and give the hook the scroll position. A downward drag on the hero then closes the
+screen only when the content is at the top, and scrolls it otherwise. Without this, the scroll view
+takes slow downward drags and the swipe does nothing. `scrollEnabled` is `false` while the image is
+under the finger, so the page holds still: without it, a drag that turns back up scrolls the page
+under the image. Pass it to a hero carousel's scroll view too.
+
+For a Reanimated `Animated.ScrollView`, pass `scrollHandler`:
+
+```tsx
+const { gesture, scrollGesture, scrollHandler, scrollEnabled, contentStyle, backgroundStyle } =
+  useSharedElementDismiss(`pin-${id}`)
+
+<GestureDetector gesture={scrollGesture}>
+  <Animated.ScrollView
+    onScroll={scrollHandler}
+    scrollEventThrottle={16}
+    bounces={false}
+    scrollEnabled={scrollEnabled}
+  >
+    <GestureDetector gesture={gesture}>
+      <SharedElement id={`pin-${id}`} style={heroStyle}>{/* image */}</SharedElement>
+    </GestureDetector>
+    {/* The rest of the detail screen */}
+  </Animated.ScrollView>
+</GestureDetector>
+```
+
+For FlashList, FlatList and other lists that call `onScroll` themselves, pass `onScroll` instead.
+`scrollHandler` works only as the `onScroll` prop of a Reanimated component; a list that calls it as
+a function throws "undefined is not a function".
+
+```tsx
+import * as React from 'react'
+import { ScrollView, type ScrollViewProps } from 'react-native'
+import { FlashList } from '@shopify/flash-list'
+
+const { gesture, scrollGesture, onScroll, scrollEnabled } = useSharedElementDismiss(`pin-${id}`)
+
+// Keep it stable across renders, or the list remounts its scroll view.
+const renderScrollComponent = React.useMemo(
+  () =>
+    React.forwardRef<ScrollView, ScrollViewProps>((props, ref) => (
+      <GestureDetector gesture={scrollGesture}>
+        <ScrollView {...props} ref={ref} bounces={false} />
+      </GestureDetector>
+    )),
+  [scrollGesture]
+)
+
+<FlashList
+  data={related}
+  renderItem={renderItem}
+  onScroll={onScroll}
+  scrollEnabled={scrollEnabled}
+  renderScrollComponent={renderScrollComponent}
+  ListHeaderComponent={
+    <GestureDetector gesture={gesture}>
+      <SharedElement id={`pin-${id}`} style={heroStyle}>{/* image */}</SharedElement>
+    </GestureDetector>
+  }
+/>
+```
+
+With a list of your own inside a `ZoomScreen`, pass the screen `scroll={false}` and wire the list
+the same way from a component inside it, with `useZoomScreen()` in place of the hook.
 
 ## API
 
@@ -486,9 +558,33 @@ navigating) and these `SharedElement` props: `id`, `style`, `borderRadius`, `dur
 | `/expo-router` | `Link.Zoom` (or `LinkZoom`) | `href`, as for Expo Router's `Link`. `Link` is Expo Router's `Link` with `Zoom` added, so `<Link href>` works as usual. |
 | `/react-navigation` | `LinkZoom` | `screen` and `params`, as for `navigation.navigate`, or an `action` to dispatch instead, such as `StackActions.push(...)`. |
 
+### `<ZoomScreen>`
+
+The detail screen a card morphs into, with the background, the fades, swipe-to-dismiss and
+scrolling wired. Import it from your navigator's entry: from `/expo-router` it closes with
+`router.back()`, from `/react-navigation` with `navigation.goBack()`, and both handle Android's back
+button while the screen is focused. The main entry's version does neither, so pass `onClose`.
+
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | required | The same as the card's. |
+| `backgroundColor` | `ColorValue` | `'#fff'` | The screen's background, faded in and out by the morph. |
+| `scroll` | `boolean` | `true` | Whether the children are rendered in a scroll view. |
+| `scrollViewProps` | `ScrollViewProps` | | Props for that scroll view, such as `contentContainerStyle`. `onScroll`, `scrollEnabled` and `bounces` are the screen's own. |
+| `overlay` | `ReactNode \| (screen) => ReactNode` | | Fixed content above the page, such as a back button. A function is given what `useZoomScreen` returns. |
+| `onClose` | `() => void` | `router.back()` or `navigation.goBack()` (navigator entries) | Runs when the reverse morph ends. |
+| `threshold` | `number` | `120` | The downward drag, in points, past which letting go closes the screen. |
+
+| Part | Use |
+| --- | --- |
+| `<ZoomScreen.Hero>` | The element the card morphs into, which a swipe drags to close. Takes `style`, `borderRadius` and `ready`, as `SharedElement` does. One per screen. |
+| `<ZoomScreen.DragArea>` | Instead of `Hero`, around a hero made of several `SharedElement`s, such as a carousel. Takes `style`. |
+| `useZoomScreen()` | Inside a `ZoomScreen`: its `id`, and everything `useSharedElementDismiss` returns, such as `close` and `scrollEnabled`. |
+
 ### `useSharedElementDismiss(id, options?)`
 
-Swipe-to-dismiss and the reverse morph for a detail screen. Import it from your navigator's entry:
+What `ZoomScreen` is built on: swipe-to-dismiss and the reverse morph for a detail screen you lay
+out yourself. Import it from your navigator's entry:
 from `/expo-router` it calls `router.back()` when the reverse morph ends, from `/react-navigation`
 `navigation.goBack()`, and both handle Android's back button while the screen is focused. The main
 entry's version does neither, so pass `onClose` and register `handleBackPress` yourself.
@@ -508,13 +604,14 @@ entry's version does neither, so pass `onClose` and register `handleBackPress` y
 | `scrollHandler` | The `onScroll` of a Reanimated `Animated.ScrollView`. |
 | `onScroll` | The `onScroll` of a FlashList, FlatList or other list that calls it as a function. |
 | `handleBackPress` | For a `BackHandler` listener: plays the reverse morph and returns `true` when it takes the press. |
+| `close` | For a close button: plays the reverse morph, then `onClose`. |
 
 ### `useSharedTransition()`
 
 | Returns | Description |
 | --- | --- |
 | `begin(id, config?)` | Starts the morph from the card with this `id`. Call it right before navigating. `config` takes `type` and `duration`. |
-| `dismiss(id, onClose?)` | Plays the reverse morph, then calls `onClose`. Useful for a custom close button. |
+| `dismiss(id, onClose?)` | Plays the reverse morph, then calls `onClose`. |
 | `isActive(id)` | Whether a transition with this `id` is open or opening. |
 
 ## Limitations

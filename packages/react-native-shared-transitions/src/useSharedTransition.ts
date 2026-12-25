@@ -103,6 +103,8 @@ export interface UseSharedElementDismissOptions {
  *   call it from your own handler. Passing `scrollHandler` there throws
  *   "undefined is not a function" on every scroll event.
  *
+ * `close` is for a close button: it plays the reverse morph, then `onClose`.
+ *
  * On Android, call `handleBackPress` from a `BackHandler` listener that is
  * registered only while this screen is focused, so the back button plays the
  * reverse morph too. The hook from `react-native-shared-transitions/expo-router`
@@ -155,6 +157,12 @@ export function useSharedElementDismiss(
     controller.dismiss(id, () => onCloseRef.current?.())
     return true
   }, [controller, id])
+
+  // For a close button: the reverse morph, then `onClose`; when no morph is
+  // open (a plain navigation), `onClose` right away.
+  const close = React.useCallback(() => {
+    if (!handleBackPress()) onCloseRef.current?.()
+  }, [handleBackPress])
 
   // Where the current touch went down, and whether the pan has already taken it
   // or let it go: the decision is made once per touch.
@@ -313,5 +321,6 @@ export function useSharedElementDismiss(
     contentStyle,
     backgroundStyle,
     handleBackPress,
+    close,
   }
 }
