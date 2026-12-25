@@ -1,5 +1,5 @@
 import React from 'react'
-import { AccessibilityInfo, Platform, StyleSheet } from 'react-native'
+import { AccessibilityInfo, Dimensions, Platform, StyleSheet } from 'react-native'
 import { Host, Portal } from 'react-native-portalize'
 import { FullWindowOverlay } from 'react-native-screens'
 import Animated, {
@@ -15,6 +15,7 @@ import type { Rect, SharedElementHandle, SharedTransitionConfig } from './types'
 import { OverlayHost } from './internal/OverlayHost'
 import { DebugHud } from './internal/DebugHud'
 import { logEvent, fmtRect } from './internal/debug'
+import { MIN_SHARE_TO_FLY, shareOnScreen } from './internal/onScreen'
 
 /**
  * `closed`: the reverse morph has landed and the clone is fading out over the
@@ -170,6 +171,14 @@ function takeOver(elementHidden: SharedValue<number> | null, cloneOpacity: Share
     'worklet'
     cloneOpacity.value = 1
     if (elementHidden) elementHidden.value = 1
+  })()
+}
+
+/** Shows an element the clone was standing in for, with no clone to hand over from. */
+function show(elementHidden: SharedValue<number>) {
+  runOnUI(() => {
+    'worklet'
+    elementHidden.value = 0
   })()
 }
 
@@ -732,7 +741,15 @@ export function SharedTransitionProvider({
       }
       const run = () => {
         if (!transitionsRef.current.includes(t)) return
-        takeOver(t.target?.hidden ?? null, t.cloneOpacity)
+        // A hero scrolled out of view has nowhere on screen to fly home from:
+        // the clone would come in from beyond the screen's edge. The card
+        // shows at once instead, and the screen fades out over it.
+        const heroInView =
+          !wasOpen ||
+          !t.targetRect ||
+          shareOnScreen(t.targetRect, Dimensions.get('window').height) >= MIN_SHARE_TO_FLY
+        if (heroInView) takeOver(t.target?.hidden ?? null, t.cloneOpacity)
+        else show(t.source.hidden)
         t.progress.value = withSpring(0, MORPH_SPRING, (finished) => {
           'worklet'
           if (finished) runOnJS(finish)()

@@ -352,6 +352,27 @@ describe('the flight home', () => {
     expect(c().getPhase('a')).toBe('dismissing')
   })
 
+  it('fades out over the card, with no flight, when the hero is scrolled out of view', async () => {
+    const screen = renderProvider()
+    const card = element('a', 'card')
+    const hero = element('a', 'hero')
+    await openAndLand(screen, card.handle, hero.handle)
+    expect(card.handle.hidden.value).toBe(1)
+    // The detail is scrolled down: its hero is above the top of the screen.
+    ;(hero.handle.measure as jest.Mock).mockResolvedValue({ x: 0, y: -400, width: 100, height: 100 })
+    const onClose = jest.fn()
+    act(() => screen.c().dismiss('a', onClose))
+    nextFrame()
+    await flush()
+    nextFrame()
+    nextFrame()
+    // No clone takes the hero's place; the card is back at once.
+    expect(hero.handle.hidden.value).toBe(0)
+    expect(card.handle.hidden.value).toBe(0)
+    finishAnimations()
+    expect(onClose).toHaveBeenCalled()
+  })
+
   // The opacity the clone draws its hero layer with now.
   function heroLayerOpacity(screen: Screen) {
     const layers = screen.getAllByTestId('shared-transition-clone-target')
